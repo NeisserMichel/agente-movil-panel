@@ -1,0 +1,9 @@
+{
+  "name": "Agente Móvil Perú — Mesa B2B",
+  "short_name": "Agente Móvil",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#1d4ed8",
+  "lang": "es-PE"
+}

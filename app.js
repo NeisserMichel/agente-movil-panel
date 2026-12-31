@@ -1,0 +1,647 @@
+(function () {
+  const CFG = window.AGENTE_MOVIL_CONFIG || {};
+  const WORKING_CAPITAL = Number(CFG.WORKING_CAPITAL || 50000);
+  const BANK_LIMIT = Number(CFG.BANK_DAILY_LIMIT || 30000);
+  const TIER_LIMITS = { 1: 2000, 2: 3500, 3: 5000 };
+  const IS_LIVE = Boolean(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase);
+
+  const sb = IS_LIVE ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY) : null;
+
+  const state = {
+    isLive: IS_LIVE,
+    authMode: 'login',
+    profile: null,
+    role: 'operator',
+    selectedAgentId: 'AG-005',
+    pendingVoucherOpId: null,
+    nextOpId: 1005,
+    agents: [
+      { id: 'AG-001', code: 'AG-001', business_name: 'Farmacia Santa Rosa', owner_name: 'José Quispe', owner_dni: '41234567', owner_email: 'santarosa@demo.pe', district: 'San Marcos', commission_rate: 0.002, credit_tier: 3, daily_limit: 5000, previous_day_due: 0, today_used: 3800, is_blocked: false },
+      { id: 'AG-002', code: 'AG-002', business_name: 'Bodega El Progreso', owner_name: 'María Díaz', owner_dni: '42345678', owner_email: 'progreso@demo.pe', district: 'Huasmín', commission_rate: 0.002, credit_tier: 3, daily_limit: 5000, previous_day_due: 4120, today_used: 2900, is_blocked: false },
+      { id: 'AG-003', code: 'AG-003', business_name: 'Multiservicios Plaza', owner_name: 'Luis Rojas', owner_dni: '43456789', owner_email: 'plaza@demo.pe', district: 'Sorochuco', commission_rate: 0.002, credit_tier: 3, daily_limit: 5000, previous_day_due: 0, today_used: 4200, is_blocked: false },
+      { id: 'AG-004', code: 'AG-004', business_name: 'Botica Salud Total', owner_name: 'Ana Vargas', owner_dni: '44567890', owner_email: 'salud@demo.pe', district: 'Bambamarca', commission_rate: 0.002, credit_tier: 3, daily_limit: 5000, previous_day_due: 3650, today_used: 3100, is_blocked: false },
+      { id: 'AG-005', code: 'AG-005', business_name: 'Agente BN Mercado Celendín', owner_name: 'Pedro Chávez', owner_dni: '45678901', owner_email: 'celendin@demo.pe', district: 'Celendín', commission_rate: 0.003, credit_tier: 1, daily_limit: 2000, previous_day_due: 0, today_used: 1200, is_blocked: false },
+    ],
+    operations: [
+      { id: 1001, agent_id: 'AG-005', op_type: 'deposito', dest_bank: 'BCP', account_number: '191-98451230-0-45', recipient_name: 'CARLOS MENDOZA SILVA', amount: 1200, commission_rate: 0.003, commission_amount: 3.60, status: 'completado', created_at: new Date().toISOString(), voucher_path: 'VCH-88412.jpg' },
+      { id: 1002, agent_id: 'AG-001', op_type: 'deposito', dest_bank: 'BCP', account_number: '193-44120987-0-11', recipient_name: 'DISTRIBUIDORA NORTE SAC', amount: 3800, commission_rate: 0.002, commission_amount: 7.60, status: 'completado', created_at: new Date().toISOString(), voucher_path: 'VCH-88439.jpg' },
+      { id: 1003, agent_id: 'AG-002', op_type: 'deposito', dest_bank: 'BBVA', account_number: '0011-0234-0200451289', recipient_name: 'ELENA TORRES SALAZAR', amount: 1500, commission_rate: 0.002, commission_amount: 3.00, status: 'pendiente', created_at: new Date().toISOString(), voucher_path: null },
+      { id: 1004, agent_id: 'AG-005', op_type: 'deposito', dest_bank: 'Interbank', account_number: '200-3004128901', recipient_name: 'FERRETERIA CAJAMARCA EIRL', amount: 650, commission_rate: 0.003, commission_amount: 1.95, status: 'pendiente', created_at: new Date().toISOString(), voucher_path: null },
+    ],
+  };
+
+  const money = n => 'S/ ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtTime = iso => {
+    try { return new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }); }
+    catch { return ''; }
+  };
+  const getAgent = id => state.agents.find(a => a.id === id);
+
+  let toastTimer;
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.add('hidden'), 3000);
+  }
+
+  function beepAlert() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      gain.gain.value = 0.08;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.16);
+    } catch (_) {}
+  }
+
+  window.copyText = function (val, label) {
+    if (navigator.clipboard) navigator.clipboard.writeText(String(val)).catch(() => {});
+    showToast(`Copiado ${label}: ${val}`);
+  };
+
+  function setRole(role) {
+    state.role = role;
+    document.querySelectorAll('.role-tab').forEach(btn => {
+      const active = btn.dataset.role === role;
+      btn.className = 'role-tab px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition ' +
+        (active ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white');
+    });
+    ['operator', 'agent', 'admin'].forEach(r => {
+      document.getElementById('view-' + r).classList.toggle('hidden', r !== role);
+    });
+    renderAll();
+  }
+
+  document.querySelectorAll('.role-tab').forEach(btn => btn.addEventListener('click', () => setRole(btn.dataset.role)));
+
+  // =========================================================================
+  // CARGA DE DATOS REALES DESDE SUPABASE
+  // =========================================================================
+  async function loadLiveData() {
+    if (!state.isLive) return;
+    const [{ data: agents }, { data: ops }] = await Promise.all([
+      sb.from('agents').select('*').order('created_at', { ascending: true }),
+      sb.from('operations').select('*').order('id', { ascending: true }).limit(200),
+    ]);
+    state.agents = agents || [];
+    state.operations = ops || [];
+    if (state.profile.role === 'agent') {
+      const mine = state.agents[0];
+      if (!mine) {
+        document.getElementById('unlinkedAgentBox').classList.remove('hidden');
+        document.getElementById('view-agent').classList.add('hidden');
+        return;
+      }
+      document.getElementById('unlinkedAgentBox').classList.add('hidden');
+      state.selectedAgentId = mine.id;
+    } else if (state.agents.length && !getAgent(state.selectedAgentId)) {
+      state.selectedAgentId = state.agents[0].id;
+    }
+    renderAll();
+  }
+
+  function subscribeRealtime() {
+    if (!state.isLive) return;
+    sb.channel('mesa-b2b-live')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'operations' }, payload => {
+        if (state.role === 'operator' || state.profile?.role === 'operator') {
+          beepAlert();
+          showToast(`🔔 Nuevo pedido #${payload.new.id} por ${money(payload.new.amount)}`);
+        }
+        loadLiveData();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'operations' }, () => loadLiveData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'agents' }, () => loadLiveData())
+      .subscribe();
+  }
+
+  // =========================================================================
+  // RENDER DE LAS 3 VISTAS
+  // =========================================================================
+  function renderOperator() {
+    const pending = state.operations.filter(o => o.status === 'pendiente' || o.status === 'en_proceso');
+    const completed = state.operations.filter(o => o.status === 'completado');
+    const volToday = completed.reduce((s, o) => s + Number(o.amount), 0);
+    const profitToday = completed.reduce((s, o) => s + Number(o.commission_amount), 0);
+    const totalDue = state.agents.reduce((s, a) => s + Number(a.previous_day_due), 0);
+
+    document.getElementById('op-kpi-pending').textContent = pending.length;
+    document.getElementById('op-kpi-vol').textContent = money(volToday);
+    document.getElementById('op-kpi-due').textContent = money(totalDue);
+    document.getElementById('op-kpi-profit').textContent = money(profitToday);
+
+    const qEl = document.getElementById('op-queue');
+    if (!state.operations.length) {
+      qEl.innerHTML = '<div class="text-xs text-slate-400 py-6 text-center">Sin operaciones registradas aún.</div>';
+    } else {
+      qEl.innerHTML = [...state.operations].reverse().map(op => {
+        const ag = getAgent(op.agent_id);
+        const isDone = op.status === 'completado';
+        const badge = isDone
+          ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-medium">✓ Completado</span>'
+          : '<span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 font-medium">⏳ Pendiente</span>';
+        return `
+          <div class="p-3 rounded-xl border border-slate-800 bg-slate-950 space-y-2 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-semibold">#${op.id} · ${ag ? ag.business_name : op.agent_id} <span class="text-slate-400 font-normal">(${fmtTime(op.created_at)})</span></div>
+              ${badge}
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div class="p-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-1">
+                <div class="min-w-0">
+                  <div class="text-slate-400">${op.dest_bank} · Cuenta/CCI</div>
+                  <div class="font-mono font-semibold truncate">${op.account_number}</div>
+                </div>
+                <button type="button" onclick="copyText('${op.account_number}', 'Cuenta')" class="px-2 py-1 rounded bg-slate-950 border border-slate-700 hover:bg-slate-800 cursor-pointer shrink-0">Copiar</button>
+              </div>
+              <div class="p-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-1">
+                <div class="min-w-0">
+                  <div class="text-slate-400">Titular</div>
+                  <div class="font-semibold truncate">${op.recipient_name}</div>
+                </div>
+                <button type="button" onclick="copyText('${op.recipient_name}', 'Titular')" class="px-2 py-1 rounded bg-slate-950 border border-slate-700 hover:bg-slate-800 cursor-pointer shrink-0">Copiar</button>
+              </div>
+              <div class="p-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-1">
+                <div>
+                  <div class="text-slate-400">Monto · Com. ${(Number(op.commission_rate)*100).toFixed(2)}%</div>
+                  <div class="font-mono font-bold">${money(op.amount)} <span class="text-emerald-400 font-normal">(+${money(op.commission_amount)})</span></div>
+                </div>
+                <button type="button" onclick="copyText('${Number(op.amount).toFixed(2)}', 'Monto')" class="px-2 py-1 rounded bg-slate-950 border border-slate-700 hover:bg-slate-800 cursor-pointer shrink-0">Copiar</button>
+              </div>
+            </div>
+            ${isDone
+              ? `<div class="flex items-center justify-between text-slate-400"><span>Voucher: <span class="font-mono text-slate-200">${op.voucher_path || 'Sin archivo'}</span></span>${op.voucher_path && state.isLive ? `<button type="button" onclick="openVoucher('${op.voucher_path}')" class="text-blue-400 hover:underline cursor-pointer">Ver voucher</button>` : ''}</div>`
+              : `<div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <button type="button" onclick="pickVoucherAndComplete(${op.id})" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold cursor-pointer">📎 Subir voucher y Completar</button>
+                  <button type="button" onclick="completeOp(${op.id}, null)" class="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:text-white cursor-pointer">Completar sin foto</button>
+                </div>`
+            }
+          </div>
+        `;
+      }).join('');
+    }
+
+    const semEl = document.getElementById('op-semaphore');
+    semEl.innerHTML = state.agents.map(ag => {
+      const due = Number(ag.previous_day_due);
+      const hasDue = due > 0;
+      return `
+        <div class="p-3 rounded-xl border border-slate-800 bg-slate-950 space-y-2 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <div class="font-semibold truncate">${ag.business_name}</div>
+            <span class="font-mono font-bold ${hasDue ? 'text-amber-400' : 'text-emerald-400'}">${hasDue ? money(due) : 'Al día'}</span>
+          </div>
+          <div class="text-slate-400">${ag.district} · Tasa ${(Number(ag.commission_rate)*100).toFixed(2)}% ${ag.is_blocked ? '· <strong class="text-rose-400">BLOQUEADO</strong>' : ''}</div>
+          ${hasDue ? `
+            <div class="flex flex-wrap gap-1.5 pt-1">
+              <button type="button" onclick="approveDeposit('${ag.id}', ${due})" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer">✓ Confirmar abono BN</button>
+              <button type="button" onclick="applyNoonPenalty('${ag.id}')" class="px-2.5 py-1 rounded-lg border border-rose-500/60 text-rose-400 font-medium hover:bg-rose-950/40 cursor-pointer">Corte 12:01 (+${(Number(ag.commission_rate)*100).toFixed(1)}%)</button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('') || '<div class="text-xs text-slate-400">Sin agentes registrados aún.</div>';
+  }
+
+  function renderAgent() {
+    const selBar = document.getElementById('demoAgentSelectorBar');
+    if (state.isLive && state.profile?.role === 'agent') {
+      selBar.classList.add('hidden');
+    } else {
+      selBar.classList.remove('hidden');
+      document.getElementById('agentSelector').innerHTML = state.agents.map(a =>
+        `<option value="${a.id}" ${a.id === state.selectedAgentId ? 'selected' : ''}>${a.business_name} (${a.district})</option>`
+      ).join('');
+    }
+
+    const ag = getAgent(state.selectedAgentId) || state.agents[0];
+    if (!ag) return;
+
+    const avail = Math.max(0, Number(ag.daily_limit) - Number(ag.today_used));
+    const pct = Math.min(100, (Number(ag.today_used) / Number(ag.daily_limit)) * 100);
+
+    document.getElementById('agentStatusBadge').innerHTML = ag.is_blocked
+      ? '<span class="text-rose-400">⛔ Suspendido (12:01 p. m.)</span>'
+      : '<span class="text-emerald-400">● Activo para operar</span>';
+    document.getElementById('agentBlockedBanner').classList.toggle('hidden', !ag.is_blocked);
+    document.getElementById('f-submit').disabled = ag.is_blocked;
+    document.getElementById('f-submit').classList.toggle('opacity-50', ag.is_blocked);
+
+    document.getElementById('ag-kpi-avail').textContent = money(avail);
+    document.getElementById('ag-limit-bar').style.width = pct + '%';
+    document.getElementById('ag-kpi-limit-sub').textContent = `Usado ${money(ag.today_used)} de ${money(ag.daily_limit)}`;
+    document.getElementById('ag-kpi-due').textContent = money(ag.previous_day_due);
+    document.getElementById('ag-kpi-rate').textContent = (Number(ag.commission_rate) * 100).toFixed(2) + '%';
+    document.getElementById('ag-kpi-tier').textContent = `Escalera Nivel ${ag.credit_tier} (Tope ${money(ag.daily_limit)}/día)`;
+
+    const myOps = state.operations.filter(o => o.agent_id === ag.id).reverse();
+    document.getElementById('ag-history').innerHTML = myOps.length ? myOps.map(op => `
+      <div class="p-3 rounded-xl border border-slate-800 bg-slate-950 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div>
+          <div class="font-semibold">#${op.id} · ${op.dest_bank} — ${op.recipient_name}</div>
+          <div class="text-slate-400 font-mono">${op.account_number} · ${money(op.amount)} (Com. ${money(op.commission_amount)})</div>
+        </div>
+        <div>
+          ${op.status === 'completado'
+            ? `<button type="button" onclick="openVoucher('${op.voucher_path || ''}')" class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-emerald-400 font-medium cursor-pointer">📄 Ver Voucher</button>`
+            : `<span class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-amber-300 font-medium">⏳ En cola de Keyla</span>`}
+        </div>
+      </div>
+    `).join('') : '<div class="text-xs text-slate-400 py-4 text-center">Sin pedidos enviados aún.</div>';
+  }
+
+  function renderAdmin() {
+    const completed = state.operations.filter(o => o.status === 'completado');
+    const profitToday = completed.reduce((s, o) => s + Number(o.commission_amount), 0);
+    const street = state.agents.reduce((s, a) => s + Number(a.previous_day_due) + Number(a.today_used), 0);
+    const freeCap = Math.max(0, WORKING_CAPITAL - street);
+
+    document.getElementById('ad-kpi-free').textContent = `Disponible en cuentas: ${money(freeCap)}`;
+    document.getElementById('ad-kpi-street').textContent = money(street);
+    document.getElementById('ad-kpi-today').textContent = money(profitToday);
+    document.getElementById('ad-kpi-month').textContent = money(profitToday * 30);
+
+    const banks = ['BCP', 'BBVA', 'Interbank', 'Scotiabank'];
+    const bankTotals = { BCP: 0, BBVA: 0, Interbank: 0, Scotiabank: 0 };
+    completed.forEach(o => { if (bankTotals[o.dest_bank] !== undefined) bankTotals[o.dest_bank] += Number(o.amount); });
+
+    document.getElementById('ad-bank-bars').innerHTML = banks.map(b => {
+      const used = bankTotals[b];
+      const pct = Math.min(100, (used / BANK_LIMIT) * 100);
+      const warn = pct >= 75;
+      return `
+        <div class="space-y-1 text-xs">
+          <div class="flex justify-between">
+            <span class="font-medium">${b} ${warn ? '<span class="text-rose-400 font-semibold">⚠ Cerca del tope diario</span>' : ''}</span>
+            <span class="font-mono tabular-nums">${money(used)} / ${money(BANK_LIMIT)} (${pct.toFixed(0)}%)</span>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-slate-950 overflow-hidden">
+            <div class="h-full transition-all ${warn ? 'bg-rose-500' : 'bg-blue-500'}" style="width:${pct}%"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    document.getElementById('ad-agents-tbody').innerHTML = state.agents.map(ag => `
+      <tr class="border-b border-slate-800">
+        <td class="py-2.5 pr-3">
+          <div class="font-semibold">${ag.business_name}</div>
+          <div class="text-slate-400">${ag.owner_name} · ${ag.district} · ${ag.owner_email}</div>
+        </td>
+        <td class="py-2.5 pr-3 font-mono font-semibold">${(Number(ag.commission_rate)*100).toFixed(2)}%</td>
+        <td class="py-2.5 pr-3 font-mono">Nivel ${ag.credit_tier} (${money(ag.daily_limit)})</td>
+        <td class="py-2.5 pr-3 font-mono">${money(ag.today_used)}</td>
+        <td class="py-2.5 pr-3 font-mono ${Number(ag.previous_day_due) > 0 ? 'text-amber-400 font-semibold' : ''}">${money(ag.previous_day_due)}</td>
+        <td class="py-2.5 pr-3">${ag.is_blocked ? '<span class="text-rose-400 font-semibold">Bloqueado</span>' : '<span class="text-emerald-400">Activo</span>'}</td>
+        <td class="py-2.5 text-right whitespace-nowrap space-x-1">
+          ${ag.credit_tier < 3 ? `<button type="button" onclick="upgradeTier('${ag.id}')" class="px-2 py-1 rounded border border-slate-700 bg-slate-950 hover:bg-slate-800 cursor-pointer">⬆ Subir nivel</button>` : ''}
+          <button type="button" onclick="toggleBlock('${ag.id}', ${!ag.is_blocked})" class="px-2 py-1 rounded border border-slate-700 bg-slate-950 hover:bg-slate-800 cursor-pointer">${ag.is_blocked ? 'Desbloquear' : 'Bloquear'}</button>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  function renderAll() {
+    renderOperator();
+    renderAgent();
+    renderAdmin();
+  }
+
+  // =========================================================================
+  // ACCIONES (DUAL: SUPABASE REAL / DEMO)
+  // =========================================================================
+  window.pickVoucherAndComplete = function (opId) {
+    state.pendingVoucherOpId = opId;
+    document.getElementById('voucherFileInput').click();
+  };
+
+  document.getElementById('voucherFileInput').addEventListener('change', async e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !state.pendingVoucherOpId) return;
+    const opId = state.pendingVoucherOpId;
+    state.pendingVoucherOpId = null;
+
+    if (state.isLive) {
+      const ext = file.name.split('.').pop() || 'jpg';
+      const path = `op-${opId}-${Date.now()}.${ext}`;
+      const { error: upErr } = await sb.storage.from('vouchers').upload(path, file, { upsert: true });
+      if (upErr) return showToast('Error subiendo voucher: ' + upErr.message);
+      await window.completeOp(opId, path);
+    } else {
+      await window.completeOp(opId, file.name);
+    }
+  });
+
+  window.completeOp = async function (id, voucherPath) {
+    if (state.isLive) {
+      const { error } = await sb.rpc('complete_operation', { p_operation_id: id, p_voucher_path: voucherPath });
+      if (error) return showToast('Error: ' + error.message);
+      showToast(`Operación #${id} completada y guardada en Supabase.`);
+      return loadLiveData();
+    }
+    const op = state.operations.find(o => o.id === id);
+    if (!op || op.status === 'completado') return;
+    op.status = 'completado';
+    op.voucher_path = voucherPath || ('VCH-' + Math.floor(10000 + Math.random() * 89999) + '.jpg');
+    const ag = getAgent(op.agent_id);
+    if (ag) ag.today_used += Number(op.amount) + Number(op.commission_amount);
+    showToast(`Operación #${id} completada.`);
+    renderAll();
+  };
+
+  window.openVoucher = async function (path) {
+    if (!path) return showToast('Esta operación se completó sin foto de voucher.');
+    if (!state.isLive) return showToast(`Voucher demo: ${path}`);
+    const { data, error } = await sb.storage.from('vouchers').createSignedUrl(path, 3600);
+    if (error) return showToast('No se pudo abrir el voucher: ' + error.message);
+    window.open(data.signedUrl, '_blank');
+  };
+
+  window.approveDeposit = async function (agentId, amount) {
+    if (state.isLive) {
+      const { error } = await sb.rpc('confirm_agent_deposit', { p_agent_id: agentId, p_amount: amount });
+      if (error) return showToast('Error: ' + error.message);
+      showToast('Abono BN confirmado.');
+      return loadLiveData();
+    }
+    const ag = getAgent(agentId);
+    if (!ag) return;
+    ag.previous_day_due = 0;
+    ag.is_blocked = false;
+    showToast(`Abono BN confirmado para ${ag.business_name}.`);
+    renderAll();
+  };
+
+  window.applyNoonPenalty = async function (agentId) {
+    if (state.isLive) {
+      const { error } = await sb.rpc('apply_noon_penalty', { p_agent_id: agentId });
+      if (error) return showToast('Error: ' + error.message);
+      showToast('Corte 12:01 p. m. aplicado y agente bloqueado.');
+      return loadLiveData();
+    }
+    const ag = getAgent(agentId);
+    if (!ag || ag.previous_day_due <= 0) return;
+    const pen = +(ag.previous_day_due * ag.commission_rate).toFixed(2);
+    ag.previous_day_due = +(ag.previous_day_due + pen).toFixed(2);
+    ag.is_blocked = true;
+    showToast(`Corte 12:01 aplicado: +${money(pen)} y bloqueado.`);
+    renderAll();
+  };
+
+  window.upgradeTier = async function (agentId) {
+    if (state.isLive) {
+      const { error } = await sb.rpc('admin_upgrade_tier', { p_agent_id: agentId });
+      if (error) return showToast('Error: ' + error.message);
+      showToast('Escalera de crédito actualizada.');
+      return loadLiveData();
+    }
+    const ag = getAgent(agentId);
+    if (!ag || ag.credit_tier >= 3) return;
+    ag.credit_tier += 1;
+    ag.daily_limit = TIER_LIMITS[ag.credit_tier];
+    showToast(`${ag.business_name} subió a Nivel ${ag.credit_tier}.`);
+    renderAll();
+  };
+
+  window.toggleBlock = async function (agentId, blocked) {
+    if (state.isLive) {
+      const { error } = await sb.rpc('set_agent_blocked', { p_agent_id: agentId, p_blocked: blocked });
+      if (error) return showToast('Error: ' + error.message);
+      showToast(blocked ? 'Agente bloqueado.' : 'Agente desbloqueado.');
+      return loadLiveData();
+    }
+    const ag = getAgent(agentId);
+    if (!ag) return;
+    ag.is_blocked = blocked;
+    showToast(`${ag.business_name} ${blocked ? 'bloqueado' : 'reactivado'}.`);
+    renderAll();
+  };
+
+  document.getElementById('agentSelector').addEventListener('change', e => {
+    state.selectedAgentId = e.target.value;
+    renderAgent();
+  });
+
+  document.getElementById('f-amount').addEventListener('input', () => {
+    const ag = getAgent(state.selectedAgentId);
+    const val = parseFloat(document.getElementById('f-amount').value || 0);
+    document.getElementById('f-comm').textContent = money(val * (ag ? Number(ag.commission_rate) : 0.003));
+  });
+
+  document.getElementById('newOpForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const payload = {
+      p_op_type: document.getElementById('f-type').value,
+      p_dest_bank: document.getElementById('f-bank').value,
+      p_account_number: document.getElementById('f-account').value.trim(),
+      p_recipient_name: document.getElementById('f-recipient').value.trim().toUpperCase(),
+      p_amount: parseFloat(document.getElementById('f-amount').value),
+    };
+    if (state.isLive) {
+      const { error } = await sb.rpc('create_operation', payload);
+      if (error) return showToast(error.message);
+      e.target.reset();
+      document.getElementById('f-comm').textContent = 'S/ 0.00';
+      showToast('Pedido enviado a la cola en vivo de Keyla.');
+      return loadLiveData();
+    }
+    const ag = getAgent(state.selectedAgentId);
+    if (ag.is_blocked) return showToast('Cuenta bloqueada.');
+    if (ag.today_used + payload.p_amount > ag.daily_limit) return showToast('Excede tu tope diario disponible.');
+    state.operations.push({
+      id: state.nextOpId++,
+      agent_id: ag.id,
+      op_type: payload.p_op_type,
+      dest_bank: payload.p_dest_bank,
+      account_number: payload.p_account_number,
+      recipient_name: payload.p_recipient_name,
+      amount: payload.p_amount,
+      commission_rate: ag.commission_rate,
+      commission_amount: +(payload.p_amount * ag.commission_rate).toFixed(2),
+      status: 'pendiente',
+      created_at: new Date().toISOString(),
+      voucher_path: null,
+    });
+    e.target.reset();
+    document.getElementById('f-comm').textContent = 'S/ 0.00';
+    showToast('Pedido enviado.');
+    renderAll();
+  });
+
+  document.getElementById('agReportDepositBtn').addEventListener('click', async () => {
+    const ag = getAgent(state.selectedAgentId);
+    if (!ag || Number(ag.previous_day_due) <= 0) return showToast('No tienes saldo pendiente de ayer.');
+    if (state.isLive) {
+      const { error } = await sb.rpc('report_settlement', { p_amount: Number(ag.previous_day_due) });
+      if (error) return showToast(error.message);
+    }
+    showToast(`Aviso de depósito BN (${money(ag.previous_day_due)}) enviado a Keyla.`);
+  });
+
+  document.getElementById('newAgentForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const params = {
+      p_business_name: document.getElementById('na-business').value.trim(),
+      p_owner_name: document.getElementById('na-owner').value.trim(),
+      p_owner_dni: document.getElementById('na-dni').value.trim(),
+      p_owner_email: document.getElementById('na-email').value.trim().toLowerCase(),
+      p_district: document.getElementById('na-district').value.trim(),
+      p_commission_rate: parseFloat(document.getElementById('na-rate').value),
+    };
+    if (state.isLive) {
+      const { error } = await sb.rpc('admin_create_agent', params);
+      if (error) return showToast('Error: ' + error.message);
+      e.target.reset();
+      document.getElementById('na-district').value = 'Celendín';
+      showToast('Agente creado en Supabase (Nivel 1: S/ 2,000/día).');
+      return loadLiveData();
+    }
+    const id = 'AG-00' + (state.agents.length + 1);
+    state.agents.push({
+      id, code: id, business_name: params.p_business_name, owner_name: params.p_owner_name,
+      owner_dni: params.p_owner_dni, owner_email: params.p_owner_email, district: params.p_district,
+      commission_rate: params.p_commission_rate, credit_tier: 1, daily_limit: 2000,
+      previous_day_due: 0, today_used: 0, is_blocked: false,
+    });
+    e.target.reset();
+    document.getElementById('na-district').value = 'Celendín';
+    showToast('Agente creado en Nivel 1.');
+    renderAll();
+  });
+
+  document.getElementById('rolloverDayBtn').addEventListener('click', async () => {
+    if (!confirm('¿Cerrar la jornada de hoy? El volumen usado hoy pasará a saldo pendiente de liquidar antes de las 12:00 m. de mañana.')) return;
+    if (state.isLive) {
+      const { error } = await sb.rpc('admin_rollover_day');
+      if (error) return showToast('Error: ' + error.message);
+      showToast('Jornada cerrada en Supabase.');
+      return loadLiveData();
+    }
+    state.agents.forEach(a => { a.previous_day_due += a.today_used; a.today_used = 0; });
+    showToast('Jornada cerrada.');
+    renderAll();
+  });
+
+  document.getElementById('exportCsvBtn').addEventListener('click', () => {
+    const rows = [['ID', 'Fecha_Hora', 'Agente', 'Distrito', 'Banco', 'Cuenta_CCI', 'Titular', 'Monto_Transito_PEN', 'Tasa', 'Comision_Ganada_PEN', 'Estado', 'Voucher']];
+    state.operations.forEach(op => {
+      const ag = getAgent(op.agent_id);
+      rows.push([op.id, op.created_at, ag?.business_name || op.agent_id, ag?.district || '', op.dest_bank, op.account_number, op.recipient_name, Number(op.amount).toFixed(2), (Number(op.commission_rate)*100).toFixed(2)+'%', Number(op.commission_amount).toFixed(2), op.status, op.voucher_path || '']);
+    });
+    const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const a = document.createElement('a');
+    a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+    a.download = `agente_movil_SUNAT_PLAFT_${new Date().toISOString().slice(0,10)}.csv`;
+    a.click();
+    showToast('Reporte CSV SUNAT / PLAFT descargado.');
+  });
+
+  document.getElementById('simIncomingBtn').addEventListener('click', () => {
+    const ag = state.agents[Math.floor(Math.random() * state.agents.length)];
+    if (!ag) return;
+    const amt = [450, 780, 1100, 1450][Math.floor(Math.random() * 4)];
+    const bank = ['BCP', 'BBVA', 'Interbank'][Math.floor(Math.random() * 3)];
+    state.operations.push({
+      id: state.nextOpId++, agent_id: ag.id, op_type: 'deposito', dest_bank: bank,
+      account_number: '191-' + Math.floor(10000000 + Math.random() * 89999999) + '-0-12',
+      recipient_name: 'COMERCIALIZADORA CELENDIN SAC', amount: amt,
+      commission_rate: ag.commission_rate, commission_amount: +(amt * ag.commission_rate).toFixed(2),
+      status: 'pendiente', created_at: new Date().toISOString(), voucher_path: null,
+    });
+    beepAlert();
+    showToast(`🔔 Nuevo pedido de ${ag.business_name} por ${money(amt)}`);
+    renderAll();
+  });
+
+  // =========================================================================
+  // AUTH FLOW (SUPABASE REAL) O INICIO INMEDIATO EN MODO DEMO
+  // =========================================================================
+  document.getElementById('tabLogin').addEventListener('click', () => {
+    state.authMode = 'login';
+    document.getElementById('tabLogin').className = 'flex-1 py-1.5 rounded-lg bg-blue-600 text-white font-semibold cursor-pointer';
+    document.getElementById('tabRegister').className = 'flex-1 py-1.5 rounded-lg text-slate-400 font-medium cursor-pointer';
+    document.getElementById('regNameWrap').classList.add('hidden');
+    document.getElementById('authSubmitBtn').textContent = 'Ingresar';
+  });
+
+  document.getElementById('tabRegister').addEventListener('click', () => {
+    state.authMode = 'register';
+    document.getElementById('tabRegister').className = 'flex-1 py-1.5 rounded-lg bg-blue-600 text-white font-semibold cursor-pointer';
+    document.getElementById('tabLogin').className = 'flex-1 py-1.5 rounded-lg text-slate-400 font-medium cursor-pointer';
+    document.getElementById('regNameWrap').classList.remove('hidden');
+    document.getElementById('authSubmitBtn').textContent = 'Crear cuenta';
+  });
+
+  document.getElementById('authForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const errEl = document.getElementById('authError');
+    errEl.classList.add('hidden');
+    const email = document.getElementById('authEmail').value.trim();
+    const password = document.getElementById('authPass').value;
+    const fullName = document.getElementById('authName').value.trim();
+
+    if (state.authMode === 'register') {
+      const { error } = await sb.auth.signUp({ email, password, options: { data: { full_name: fullName } } });
+      if (error) { errEl.textContent = error.message; errEl.classList.remove('hidden'); return; }
+      showToast('Cuenta creada. Si pediste confirmación de correo, revisa tu bandeja.');
+    } else {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) { errEl.textContent = 'Credenciales incorrectas: ' + error.message; errEl.classList.remove('hidden'); return; }
+    }
+    bootLiveSession();
+  });
+
+  document.getElementById('logoutBtn').addEventListener('click', async () => {
+    if (sb) await sb.auth.signOut();
+    location.reload();
+  });
+
+  async function bootLiveSession() {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) {
+      document.getElementById('authScreen').classList.remove('hidden');
+      document.getElementById('appShell').classList.add('hidden');
+      return;
+    }
+    const { data: prof } = await sb.from('profiles').select('*').eq('id', session.user.id).single();
+    state.profile = prof || { email: session.user.email, full_name: session.user.email, role: 'agent' };
+
+    document.getElementById('authScreen').classList.add('hidden');
+    document.getElementById('appShell').classList.remove('hidden');
+    document.getElementById('logoutBtn').classList.remove('hidden');
+    document.getElementById('simIncomingBtn').classList.add('hidden');
+
+    const mb = document.getElementById('modeBadge');
+    mb.textContent = 'EN VIVO · SUPABASE';
+    mb.className = 'px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+    document.getElementById('userSubtitle').textContent = `${state.profile.full_name || state.profile.email} · Rol: ${state.profile.role.toUpperCase()}`;
+
+    if (state.profile.role === 'agent') {
+      document.getElementById('roleSwitcher').classList.add('hidden');
+      setRole('agent');
+    } else if (state.profile.role === 'operator') {
+      document.getElementById('roleSwitcher').classList.add('hidden');
+      setRole('operator');
+    } else {
+      setRole('admin');
+    }
+
+    await loadLiveData();
+    subscribeRealtime();
+  }
+
+  if (state.isLive) {
+    bootLiveSession();
+  } else {
+    document.getElementById('appShell').classList.remove('hidden');
+    setRole('operator');
+  }
+})();

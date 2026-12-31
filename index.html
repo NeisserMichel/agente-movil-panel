@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1d4ed8" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>Agente Móvil Perú — Mesa B2B Interna</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./config.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 antialiased min-h-screen">
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-medium shadow-xl"></div>
+
+  <!-- ========================================================= -->
+  <!-- PANTALLA DE LOGIN / REGISTRO (Solo en modo Supabase real) -->
+  <!-- ========================================================= -->
+  <div id="authScreen" class="hidden min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-2xl">
+      <div class="text-center space-y-1">
+        <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-600 text-white">MESA B2B INTERNA</span>
+        <h1 class="text-lg font-bold">Agente Móvil Perú E.I.R.L.</h1>
+        <p class="text-xs text-slate-400">RUC 20610149627 · Acceso privado para Agentes y Operación</p>
+      </div>
+
+      <div class="flex rounded-xl bg-slate-950 p-1 border border-slate-800 text-xs">
+        <button id="tabLogin" type="button" class="flex-1 py-1.5 rounded-lg bg-blue-600 text-white font-semibold cursor-pointer">Iniciar sesión</button>
+        <button id="tabRegister" type="button" class="flex-1 py-1.5 rounded-lg text-slate-400 font-medium cursor-pointer">Crear cuenta</button>
+      </div>
+
+      <form id="authForm" class="space-y-3 text-xs">
+        <div id="regNameWrap" class="hidden">
+          <label class="block text-slate-400 mb-1">Nombre completo</label>
+          <input id="authName" type="text" placeholder="Ej: Pedro Chávez" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-100" />
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Correo electrónico</label>
+          <input id="authEmail" type="email" required placeholder="agente@correo.com" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-100" />
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Contraseña</label>
+          <input id="authPass" type="password" required minlength="6" placeholder="Mínimo 6 caracteres" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-100" />
+        </div>
+        <div id="authError" class="hidden text-rose-400 text-xs"></div>
+        <button id="authSubmitBtn" type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold cursor-pointer transition">Ingresar</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- APLICACIÓN PRINCIPAL                                      -->
+  <!-- ========================================================= -->
+  <div id="appShell" class="hidden max-w-6xl mx-auto px-3 sm:px-5 py-4 space-y-4">
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-800">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-600 text-white">MESA B2B</span>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight truncate">Agente Móvil Perú E.I.R.L.</h1>
+          <span id="modeBadge" class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/20 text-amber-300 border border-amber-500/30">MODO DEMO</span>
+        </div>
+        <p id="userSubtitle" class="text-xs text-slate-400 mt-0.5">RUC 20610149627 · Horario 6:00 a. m. – 9:00 p. m. (365 días)</p>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <!-- Switcher visible en Demo o para Admin -->
+        <div id="roleSwitcher" class="flex items-center gap-1 bg-slate-900 border border-slate-800 p-1 rounded-xl overflow-x-auto whitespace-nowrap">
+          <button type="button" data-role="operator" class="role-tab px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">👩‍💻 Keyla</button>
+          <button type="button" data-role="agent" class="role-tab px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">🏪 Agente BN</button>
+          <button type="button" data-role="admin" class="role-tab px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">👑 Gerencia</button>
+        </div>
+        <button id="logoutBtn" type="button" class="hidden px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900 text-xs text-slate-300 hover:text-white cursor-pointer">Salir</button>
+      </div>
+    </header>
+
+    <!-- Aviso para agente recién registrado pero aún no vinculado por Neisser -->
+    <div id="unlinkedAgentBox" class="hidden p-5 rounded-2xl bg-slate-900 border border-amber-500/40 text-xs space-y-2">
+      <div class="text-sm font-semibold text-amber-300">⏳ Tu cuenta está creada, pendiente de vinculación</div>
+      <p class="text-slate-300">Envía tu correo registrado a Gerencia (+51 917 486 188) para vincular tu código de Agente BN y activar tu tope diario.</p>
+    </div>
+
+    <!-- VISTA 1: KEYLA (OPERADORA) -->
+    <section id="view-operator" class="hidden space-y-4">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
+          <div class="text-xs text-slate-400">Pedidos pendientes</div>
+          <div id="op-kpi-pending" class="text-xl font-bold mt-1 tabular-nums">0</div>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
+          <div class="text-xs text-slate-400">Volumen procesado hoy</div>
+          <div id="op-kpi-vol" class="text-xl font-bold mt-1 tabular-nums">S/ 0.00</div>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
+          <div class="text-xs text-slate-400">Por liquidar ayer (12:00 m.)</div>
+          <div id="op-kpi-due" class="text-xl font-bold mt-1 tabular-nums text-amber-400">S/ 0.00</div>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
+          <div class="text-xs text-slate-400">Ganancia generada hoy</div>
+          <div id="op-kpi-profit" class="text-xl font-bold mt-1 tabular-nums text-emerald-400">S/ 0.00</div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3 min-w-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">Cola de Operaciones en Vivo</h2>
+              <p class="text-xs text-slate-400">Copia cuenta/monto en 1 clic, adjunta foto del voucher y completa.</p>
+            </div>
+            <button id="simIncomingBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-950 text-xs font-medium hover:bg-slate-800 cursor-pointer">+ Simular pedido</button>
+          </div>
+          <div id="op-queue" class="space-y-2.5"></div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3 min-w-0">
+          <div>
+            <h2 class="text-sm font-semibold">Semáforo de Corte (12:00 m.)</h2>
+            <p class="text-xs text-slate-400">Saldo pendiente del día anterior. Corte 12:01 p. m. bloquea y recarga.</p>
+          </div>
+          <div id="op-semaphore" class="space-y-2.5"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VISTA 2: AGENTE BN -->
+    <section id="view-agent" class="hidden space-y-4">
+      <div id="demoAgentSelectorBar" class="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2 text-xs">
+          <span class="text-slate-400">Agente:</span>
+          <select id="agentSelector" class="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-950 text-xs font-medium"></select>
+        </div>
+        <div id="agentStatusBadge" class="text-xs font-medium"></div>
+      </div>
+
+      <div id="agentBlockedBanner" class="hidden p-3.5 rounded-xl border border-rose-500/60 bg-rose-950/30 text-xs">
+        <div class="font-semibold text-rose-400">⛔ Cuenta suspendida temporalmente por corte 12:01 p. m.</div>
+        <p class="text-slate-300 mt-1">Deposita tu saldo vencido al Banco de la Nación y repórtalo abajo para reactivar operaciones.</p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
+          <div class="text-xs text-slate-400">Tope diario disponible</div>
+          <div id="ag-kpi-avail" class="text-lg font-bold mt-1 tabular-nums">S/ 0.00</div>
+          <div class="w-full h-2 rounded-full bg-slate-950 mt-2 overflow-hidden">
+            <div id="ag-limit-bar" class="h-full bg-blue-500 transition-all" style="width:0%"></div>
+          </div>
+          <div id="ag-kpi-limit-sub" class="text-xs text-slate-400 mt-1"></div>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
+          <div class="text-xs text-slate-400">Saldo pendiente de ayer (12:00 m.)</div>
+          <div id="ag-kpi-due" class="text-lg font-bold mt-1 tabular-nums text-amber-400">S/ 0.00</div>
+          <button id="agReportDepositBtn" type="button" class="mt-2 px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-950 text-xs font-medium hover:bg-slate-800 cursor-pointer">Reportar depósito BN</button>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
+          <div class="text-xs text-slate-400">Tu tarifa pactada</div>
+          <div id="ag-kpi-rate" class="text-lg font-bold mt-1 tabular-nums">0.30%</div>
+          <div id="ag-kpi-tier" class="text-xs text-slate-400 mt-1"></div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+        <form id="newOpForm" class="lg:col-span-2 p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3 text-xs">
+          <h2 class="text-sm font-semibold">Enviar Nuevo Pedido a Mesa</h2>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="block">
+              <span class="text-slate-400">Tipo</span>
+              <select id="f-type" class="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-950">
+                <option value="deposito">Depósito / Transf.</option>
+                <option value="retiro">Retiro (cliente transfiere)</option>
+                <option value="pago_servicio">Pago de servicio</option>
+              </select>
+            </label>
+            <label class="block">
+              <span class="text-slate-400">Banco destino</span>
+              <select id="f-bank" class="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-950">
+                <option value="BCP">BCP</option>
+                <option value="BBVA">BBVA</option>
+                <option value="Interbank">Interbank</option>
+                <option value="Scotiabank">Scotiabank</option>
+                <option value="Yape/Plin">Yape / Plin</option>
+              </select>
+            </label>
+          </div>
+          <label class="block">
+            <span class="text-slate-400">N° de Cuenta o CCI</span>
+            <input id="f-account" type="text" required placeholder="Ej: 191-23456789-0-12" class="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-950 font-mono" />
+          </label>
+          <label class="block">
+            <span class="text-slate-400">Titular de la cuenta</span>
+            <input id="f-recipient" type="text" required placeholder="Ej: CARLOS MENDOZA SILVA" class="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-950 uppercase" />
+          </label>
+          <label class="block">
+            <span class="text-slate-400">Monto (S/)</span>
+            <input id="f-amount" type="number" step="0.01" min="1" max="10000" required placeholder="Ej: 850.00" class="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-950 font-mono" />
+          </label>
+          <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex justify-between">
+            <span class="text-slate-400">Comisión Agente Móvil:</span>
+            <span id="f-comm" class="font-mono font-semibold text-emerald-400">S/ 0.00</span>
+          </div>
+          <button id="f-submit" type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold cursor-pointer transition">Enviar pedido ahora</button>
+        </form>
+
+        <div class="lg:col-span-3 p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3 min-w-0">
+          <h2 class="text-sm font-semibold">Tus Operaciones</h2>
+          <div id="ag-history" class="space-y-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VISTA 3: GERENCIA (NEISSER) -->
+    <section id="view-admin" class="hidden space-y-4">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
+          <div class="text-xs text-slate-400">Capital líquido total</div>
+          <div class="text-xl font-bold mt-1 tabular-nums">S/ 50,000.00</div>
+          <div id="ad-kpi-free" class="text-xs text-slate-400 mt-0.5"></div>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
+          <div class="text-xs text-slate-400">Saldo en la calle (crédito)</div>
+          <div id="ad-kpi-street" class="text-xl font-bold mt-1 tabular-nums text-amber-400">S/ 0.00</div>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
+          <div class="text-xs text-slate-400">Ganancia hoy</div>
+          <div id="ad-kpi-today" class="text-xl font-bold mt-1 tabular-nums text-emerald-400">S/ 0.00</div>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
+          <div class="text-xs text-slate-400">Ritmo mensual (30 días)</div>
+          <div id="ad-kpi-month" class="text-xl font-bold mt-1 tabular-nums text-blue-400">S/ 0.00</div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">Monitor de Topes Bancarios Diarios (Alerta S/ 30,000)</h2>
+              <p class="text-xs text-slate-400">Control de salidas por banco destino para prevención PLAFT.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="rolloverDayBtn" type="button" class="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-950 text-xs font-medium hover:bg-slate-800 cursor-pointer">🌙 Cerrar jornada</button>
+              <button id="exportCsvBtn" type="button" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer">⬇ Exportar CSV SUNAT / PLAFT</button>
+            </div>
+          </div>
+          <div id="ad-bank-bars" class="space-y-2.5"></div>
+        </div>
+
+        <form id="newAgentForm" class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5 text-xs">
+          <h2 class="text-sm font-semibold">Afiliar Nuevo Agente (Celendín)</h2>
+          <input id="na-business" required placeholder="Nombre del local (ej: Botica Mercado)" class="w-full px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-950" />
+          <input id="na-owner" required placeholder="Titular (nombres y apellidos)" class="w-full px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-950" />
+          <div class="grid grid-cols-2 gap-2">
+            <input id="na-dni" required pattern="[0-9]{8}" maxlength="8" placeholder="DNI (8 dígitos)" class="w-full px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-950 font-mono" />
+            <input id="na-district" required placeholder="Distrito" value="Celendín" class="w-full px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-950" />
+          </div>
+          <input id="na-email" type="email" required placeholder="Correo de acceso del agente" class="w-full px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-950" />
+          <select id="na-rate" class="w-full px-2.5 py-2 rounded-lg border border-slate-700 bg-slate-950">
+            <option value="0.003">0.30% (Agente nuevo)</option>
+            <option value="0.002">0.20% (Agente antiguo)</option>
+          </select>
+          <p class="text-slate-400">Inicia en Nivel 1 (tope S/ 2,000/día). Al registrarse con ese correo se vincula solo.</p>
+          <button type="submit" class="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold cursor-pointer">+ Crear agente</button>
+        </form>
+      </div>
+
+      <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3 overflow-x-auto">
+        <h2 class="text-sm font-semibold">Red de Agentes y Escalera de Crédito</h2>
+        <table class="w-full text-xs text-left border-collapse min-w-[700px]">
+          <thead>
+            <tr class="border-b border-slate-800 text-slate-400">
+              <th class="py-2 pr-3">Agente / Distrito</th>
+              <th class="py-2 pr-3">Tasa</th>
+              <th class="py-2 pr-3">Escalera / Tope</th>
+              <th class="py-2 pr-3">Usado hoy</th>
+              <th class="py-2 pr-3">Saldo ayer</th>
+              <th class="py-2 pr-3">Estado</th>
+              <th class="py-2 text-right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="ad-agents-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Input oculto para subir foto de voucher -->
+  <input id="voucherFileInput" type="file" accept="image/*,.pdf" class="hidden" />
+
+  <script src="./app.js"></script>
+</body>
+</html>
