@@ -629,19 +629,22 @@
     document.getElementById('f-comm').textContent = money(val * (ag ? Number(ag.commission_rate) : 0.003));
   });
 
-  document.getElementById('newOpForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const payload = {
-      p_op_type: document.getElementById('f-type').value,
-      p_dest_bank: document.getElementById('f-bank').value,
-      p_account_number: document.getElementById('f-account').value.trim(),
-      p_recipient_name: document.getElementById('f-recipient').value.trim().toUpperCase(),
-      p_amount: parseFloat(document.getElementById('f-amount').value),
-    };
+  const newOpForm = document.getElementById('newOpForm');
+  const confirmOrderModal = document.getElementById('confirmOrderModal');
+  const confirmOrderSummary = document.getElementById('confirmOrderSummary');
+  const confirmOrderSendBtn = document.getElementById('confirmOrderSendBtn');
+  const confirmOrderCancelBtn = document.getElementById('confirmOrderCancelBtn');
+  let pendingOrderPayload = null;
+
+  function escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  }
+
+  async function executeOrderSubmission(payload) {
     if (state.isLive) {
       const { error } = await sb.rpc('create_operation', payload);
       if (error) return showToast(error.message);
-      e.target.reset();
+      newOpForm.reset();
       document.getElementById('f-comm').textContent = 'S/ 0.00';
       showToast('Pedido enviado a la cola en vivo de Keyla.');
       return loadLiveData();
@@ -663,11 +666,67 @@
       created_at: new Date().toISOString(),
       voucher_path: null,
     });
-    e.target.reset();
+    newOpForm.reset();
     document.getElementById('f-comm').textContent = 'S/ 0.00';
     showToast('Pedido enviado.');
     renderAll();
+  }
+
+  newOpForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const payload = {
+      p_op_type: document.getElementById('f-type').value,
+      p_dest_bank: document.getElementById('f-bank').value,
+      p_account_number: document.getElementById('f-account').value.trim(),
+      p_recipient_name: document.getElementById('f-recipient').value.trim().toUpperCase(),
+      p_amount: parseFloat(document.getElementById('f-amount').value),
+    };
+    if (!state.isLive) {
+      const ag = getAgent(state.selectedAgentId);
+      if (ag.is_blocked) return showToast('Cuenta bloqueada.');
+      if (ag.today_used + payload.p_amount > ag.daily_limit) return showToast('Excede tu tope diario disponible.');
+    }
+    pendingOrderPayload = payload;
+    const typeLabels = {
+      deposito: 'Depósito / Transf.',
+      retiro: 'Retiro (cliente transfiere)',
+      pago_servicio: 'Pago de servicio',
+    };
+    const commText = document.getElementById('f-comm').textContent || 'S/ 0.00';
+    confirmOrderSummary.innerHTML = `
+      <div class="flex justify-between gap-2"><span class="text-slate-500">Tipo:</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(typeLabels[payload.p_op_type] || payload.p_op_type)}</span></div>
+      <div class="flex justify-between gap-2"><span class="text-slate-500">Banco:</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(payload.p_dest_bank)}</span></div>
+      <div class="flex justify-between gap-2"><span class="text-slate-500">Cuenta / CCI:</span><span class="font-mono font-bold text-slate-900 text-right break-all">${escapeHtml(payload.p_account_number)}</span></div>
+      <div class="flex justify-between gap-2"><span class="text-slate-500">Titular:</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(payload.p_recipient_name)}</span></div>
+      <div class="flex justify-between gap-2 pt-1.5 border-t border-slate-200"><span class="text-slate-600 font-semibold">Monto:</span><span class="font-mono font-bold text-brandBlue text-sm">${escapeHtml(money(payload.p_amount))}</span></div>
+      <div class="flex justify-between gap-2"><span class="text-slate-500">Comisión:</span><span class="font-mono font-semibold text-brandGreen">${escapeHtml(commText)}</span></div>
+    `;
+    confirmOrderModal.classList.remove('hidden');
   });
+
+  if (confirmOrderCancelBtn && confirmOrderModal) {
+    confirmOrderCancelBtn.addEventListener('click', () => {
+      pendingOrderPayload = null;
+      confirmOrderModal.classList.add('hidden');
+    });
+  }
+
+  if (confirmOrderSendBtn && confirmOrderModal) {
+    confirmOrderSendBtn.addEventListener('click', async () => {
+      if (!pendingOrderPayload) return;
+      const payload = pendingOrderPayload;
+      pendingOrderPayload = null;
+      confirmOrderSendBtn.disabled = true;
+      confirmOrderSendBtn.textContent = 'Enviando...';
+      try {
+        confirmOrderModal.classList.add('hidden');
+        await executeOrderSubmission(payload);
+      } finally {
+        confirmOrderSendBtn.disabled = false;
+        confirmOrderSendBtn.textContent = '✅ Sí, enviar pedido';
+      }
+    });
+  }
 
   document.getElementById('agReportDepositBtn').addEventListener('click', async () => {
     const ag = getAgent(state.selectedAgentId);
