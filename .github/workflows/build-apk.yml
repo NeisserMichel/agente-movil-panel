@@ -47,10 +47,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk AgenteMovil.apk
-          if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 AgenteMovil.apk --clobber
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            gh release upload v1.1.0 AgenteMovil.apk --clobber
           else
-            gh release create v1.0.0 AgenteMovil.apk \
-              --title "AgenteMóvil Perú v1.0.0 (APK Android)" \
-              --notes "App Android oficial de AgenteMóvil Perú — Mesa B2B Interna para Keyla, Agentes BN y Gerencia."
+            gh release create v1.1.0 AgenteMovil.apk \
+              --title "AgenteMóvil Perú v1.1.0 (APK Android)" \
+              --notes "Incluye notificaciones nativas con sonido y vibración para Keyla cada vez que un agente envía un depósito."
           fi

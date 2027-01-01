@@ -129,13 +129,42 @@
     renderAll();
   }
 
+  function sendOrderAlert(title, body) {
+    beepAlert();
+    if (window.AndroidBridge && typeof window.AndroidBridge.notifyOrder === 'function') {
+      window.AndroidBridge.notifyOrder(title, body);
+    } else if ('Notification' in window) {
+      if (Notification.permission === 'granted') {
+        new Notification(title, { body, icon: './logo.jpeg' });
+      } else if (Notification.permission !== 'denied') {
+        Notification.requestPermission().then(p => {
+          if (p === 'granted') new Notification(title, { body, icon: './logo.jpeg' });
+        });
+      }
+    }
+    showToast(`${title} · ${body}`);
+  }
+
+  const testNotifBtn = document.getElementById('testNotifBtn');
+  if (testNotifBtn) {
+    testNotifBtn.addEventListener('click', () => {
+      sendOrderAlert('🔔 Nuevo depósito AgenteMóvil', 'BCP · S/ 850.00 — Prueba de alerta con sonido');
+    });
+  }
+
   function subscribeRealtime() {
     if (!state.isLive) return;
     sb.channel('mesa-b2b-live')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'operations' }, payload => {
-        if (state.role === 'operator' || state.profile?.role === 'operator') {
-          beepAlert();
-          showToast(`🔔 Nuevo pedido #${payload.new.id} por ${money(payload.new.amount)}`);
+        const isStaff = state.profile?.role === 'operator' || state.profile?.role === 'admin' || state.role === 'operator';
+        if (isStaff) {
+          const op = payload.new || {};
+          const ag = getAgent(op.agent_id);
+          const agName = ag ? ag.business_name : 'Agente';
+          sendOrderAlert(
+            `🔔 Nuevo depósito de ${agName}`,
+            `${op.dest_bank || ''} · ${money(op.amount)} — ${op.recipient_name || ''}`
+          );
         }
         loadLiveData();
       })
