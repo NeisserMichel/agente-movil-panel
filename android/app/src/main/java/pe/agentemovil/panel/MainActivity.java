@@ -9,6 +9,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
@@ -17,6 +18,8 @@ import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -28,6 +31,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
@@ -37,14 +41,21 @@ public class MainActivity extends AppCompatActivity {
     private static final String APP_URL = "https://neissermichel.github.io/agente-movil-panel/";
     private static final String CHANNEL_TONE = "agente_movil_pedidos_v1";
     private static final String CHANNEL_VOICE = "agente_movil_voz_v1";
+    private static final String PREFS_NAME = "agente_movil_prefs";
+    private static final String KEY_FIRST_SETUP_DONE = "first_setup_completed";
     private final AtomicInteger notifId = new AtomicInteger(100);
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
     private MediaPlayer activePlayer;
+    private AlertDialog firstSetupDialog;
+    private boolean notifAskedOnce = false;
 
     private final ActivityResultLauncher<String> notifPermissionLauncher =
-            registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {});
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {
+                notifAskedOnce = true;
+                checkFirstInstallPermissions();
+            });
 
     private final ActivityResultLauncher<Intent> fileChooserLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -95,13 +106,114 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void requestNotifPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED) {
-                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+    private boolean hasNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return true;
+        }
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean isBatteryUnrestricted() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return true;
+        }
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        return pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private void openNotificationSettings() {
+        try {
+            Intent intent = new Intent();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                intent.setAction(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            } else {
+                intent.setAction(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                intent.setData(Uri.parse("package:" + getPackageName()));
+            }
+            startActivity(intent);
+        } catch (Exception ignored) {}
+    }
+
+    @SuppressLint("BatteryLife")
+    private void requestUnrestrictedBattery() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception ex) {
+                try {
+                    Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                    details.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(details);
+                } catch (Exception ignored) {}
             }
         }
+    }
+
+    private void checkFirstInstallPermissions() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        if (prefs.getBoolean(KEY_FIRST_SETUP_DONE, false)) {
+            if (firstSetupDialog != null && firstSetupDialog.isShowing()) {
+                firstSetupDialog.dismiss();
+            }
+            return;
+        }
+
+        boolean notifOk = hasNotificationPermission();
+        boolean batteryOk = isBatteryUnrestricted();
+
+        if (notifOk && batteryOk) {
+            prefs.edit().putBoolean(KEY_FIRST_SETUP_DONE, true).apply();
+            if (firstSetupDialog != null && firstSetupDialog.isShowing()) {
+                firstSetupDialog.dismiss();
+            }
+            return;
+        }
+
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (firstSetupDialog != null && firstSetupDialog.isShowing()) {
+                firstSetupDialog.dismiss();
+            }
+
+            String step1 = notifOk
+                    ? "1. Notificaciones: ✅ Activadas"
+                    : "1. Notificaciones: ❌ Pendiente";
+            String step2 = batteryOk
+                    ? "2. Batería sin restricciones: ✅ Activada"
+                    : "2. Batería sin restricciones: ❌ Pendiente";
+
+            String msg = "Para que AgenteMóvil no se duerma y siempre recibas las alertas de pedidos, activa estos 2 permisos obligatorios (solo se pide la primera vez que instalas la app):\n\n"
+                    + step1 + "\n" + step2;
+
+            String btnText = !notifOk
+                    ? "Activar notificaciones"
+                    : "Quitar restricción de batería";
+
+            firstSetupDialog = new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("🔔 Configuración inicial obligatoria")
+                    .setMessage(msg)
+                    .setCancelable(false)
+                    .setPositiveButton(btnText, (dialog, which) -> {
+                        if (!notifOk) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifAskedOnce) {
+                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+                            } else {
+                                openNotificationSettings();
+                            }
+                        } else {
+                            requestUnrestrictedBattery();
+                        }
+                    })
+                    .create();
+            firstSetupDialog.show();
+        });
     }
 
     private void playRawVoice(int rawResId) {
@@ -231,7 +343,7 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
 
         createNotificationChannels();
-        requestNotifPermissionIfNeeded();
+        checkFirstInstallPermissions();
 
         webView = new WebView(this);
         setContentView(webView);
@@ -244,7 +356,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setAllowContentAccess(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " AgenteMovilAPK/1.3");
+        settings.setUserAgentString(settings.getUserAgentString() + " AgenteMovilAPK/1.4");
 
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
@@ -298,7 +410,17 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        checkFirstInstallPermissions();
+    }
+
+    @Override
     protected void onDestroy() {
+        if (firstSetupDialog != null && firstSetupDialog.isShowing()) {
+            firstSetupDialog.dismiss();
+            firstSetupDialog = null;
+        }
         if (activePlayer != null) {
             activePlayer.release();
             activePlayer = null;
