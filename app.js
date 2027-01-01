@@ -739,6 +739,10 @@
   });
 
   const fTypeSelect = document.getElementById('f-type');
+  const fBankSelect = document.getElementById('f-bank');
+  const fBankOtherOpt = document.getElementById('f-bank-other-opt');
+  const fBankOtherWrap = document.getElementById('f-bank-other-wrap');
+  const fBankOtherInput = document.getElementById('f-bank-other');
   const fBankLabel = document.getElementById('f-bank-label');
   const fAccountWrap = document.getElementById('f-account-wrap');
   const fAccountLabel = document.getElementById('f-account-label');
@@ -748,6 +752,23 @@
   const fRecipientInput = document.getElementById('f-recipient');
   const fRetiroVoucherWrap = document.getElementById('f-retiro-voucher-wrap');
   const fRetiroVoucherInput = document.getElementById('f-retiro-voucher');
+
+  function updateOtherBankField() {
+    const isDeposito = !fTypeSelect || fTypeSelect.value === 'deposito';
+    if (fBankOtherOpt) {
+      fBankOtherOpt.hidden = !isDeposito;
+      fBankOtherOpt.disabled = !isDeposito;
+    }
+    if (!isDeposito && fBankSelect && fBankSelect.value === 'Otros') {
+      fBankSelect.value = 'BCP';
+    }
+    const showOther = isDeposito && fBankSelect && fBankSelect.value === 'Otros';
+    if (fBankOtherWrap) fBankOtherWrap.classList.toggle('hidden', !showOther);
+    if (fBankOtherInput) {
+      fBankOtherInput.required = showOther;
+      if (!showOther) fBankOtherInput.value = '';
+    }
+  }
 
   function updateOpFormLabels() {
     const val = fTypeSelect ? fTypeSelect.value : 'deposito';
@@ -759,6 +780,8 @@
         ? 'Banco o entidad de destino'
         : (isService ? 'Banco para pagar' : 'Banco destino');
     }
+
+    updateOtherBankField();
 
     if (isRetiro) {
       if (fAccountWrap) fAccountWrap.classList.add('hidden');
@@ -798,6 +821,9 @@
   if (fTypeSelect) {
     fTypeSelect.addEventListener('change', updateOpFormLabels);
     updateOpFormLabels();
+  }
+  if (fBankSelect) {
+    fBankSelect.addEventListener('change', updateOtherBankField);
   }
 
   const newOpForm = document.getElementById('newOpForm');
@@ -852,7 +878,12 @@
         rpcPayload.p_notes = 'VOUCHER:' + path;
       }
       const { error } = await sb.rpc('create_operation', rpcPayload);
-      if (error) return showToast(error.message);
+      if (error) {
+        if (error.message && error.message.includes('operations_dest_bank_check')) {
+          return showToast('Ejecuta supabase/migration_retiros.sql en Supabase SQL Editor para permitir otros bancos o cajas.');
+        }
+        return showToast(error.message);
+      }
       newOpForm.reset();
       updateOpFormLabels();
       document.getElementById('f-comm').textContent = 'S/ 0.00';
@@ -896,9 +927,16 @@
       return showToast('Adjunta la foto o PDF del voucher para enviar el retiro.');
     }
 
+    const rawBank = document.getElementById('f-bank').value;
+    const customBank = fBankOtherInput ? fBankOtherInput.value.trim().toUpperCase() : '';
+    if (rawBank === 'Otros' && !customBank) {
+      return showToast('Escribe el nombre del banco o caja que necesitas.');
+    }
+    const resolvedBank = rawBank === 'Otros' ? customBank : rawBank;
+
     const payload = {
       p_op_type: opType,
-      p_dest_bank: document.getElementById('f-bank').value,
+      p_dest_bank: resolvedBank,
       p_account_number: isRetiro ? 'RETIRO' : document.getElementById('f-account').value.trim(),
       p_recipient_name: isRetiro ? 'RETIRO CON VOUCHER' : document.getElementById('f-recipient').value.trim().toUpperCase(),
       p_amount: parseFloat(document.getElementById('f-amount').value),

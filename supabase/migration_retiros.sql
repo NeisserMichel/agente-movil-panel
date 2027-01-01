@@ -1,8 +1,13 @@
 -- ============================================================================
--- Migración: Soporte completo para Retiros (confirmar / rechazar llegada de dinero)
+-- Migración: Soporte para Retiros (rechazo) + Otros bancos/cajas manuales
 -- Ejecutar una sola vez en Supabase -> SQL Editor
 -- ============================================================================
 
+-- 1. Permitir cualquier banco o caja escrito manualmente en "Otros"
+alter table public.operations drop constraint if exists operations_dest_bank_check;
+alter table public.operations add constraint operations_dest_bank_check check (length(trim(dest_bank)) > 0);
+
+-- 2. Función para marcar "No llegó el dinero" en Retiros
 create or replace function public.reject_operation(
   p_operation_id bigint,
   p_reason text default 'No llegó el dinero'

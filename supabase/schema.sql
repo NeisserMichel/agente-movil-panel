@@ -70,7 +70,7 @@ create table if not exists public.operations (
   id bigserial primary key,
   agent_id uuid not null references public.agents(id) on delete restrict,
   op_type text not null check (op_type in ('deposito', 'retiro', 'pago_servicio')),
-  dest_bank text not null check (dest_bank in ('BCP', 'BBVA', 'Interbank', 'Scotiabank', 'BN', 'Yape/Plin')),
+  dest_bank text not null check (length(trim(dest_bank)) > 0),
   account_number text not null,
   recipient_name text not null,
   amount numeric(12,2) not null check (amount > 0 and amount <= 10000),
