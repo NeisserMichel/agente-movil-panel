@@ -66,12 +66,26 @@
     showToast(`Copiado ${label}: ${val}`);
   };
 
+  // Botón de ojo para mostrar/ocultar contraseña
+  const togglePassBtn = document.getElementById('togglePassBtn');
+  if (togglePassBtn) {
+    togglePassBtn.addEventListener('click', () => {
+      const input = document.getElementById('authPass');
+      const eyeOpen = document.getElementById('eyeOpen');
+      const eyeClosed = document.getElementById('eyeClosed');
+      const isHidden = input.type === 'password';
+      input.type = isHidden ? 'text' : 'password';
+      eyeOpen.classList.toggle('hidden', isHidden);
+      eyeClosed.classList.toggle('hidden', !isHidden);
+    });
+  }
+
   function setRole(role) {
     state.role = role;
     document.querySelectorAll('.role-tab').forEach(btn => {
       const active = btn.dataset.role === role;
-      btn.className = 'role-tab px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition ' +
-        (active ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white');
+      btn.className = 'role-tab px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ' +
+        (active ? 'bg-brandBlue text-white shadow-sm' : 'text-slate-600 hover:text-brandBlue');
     });
     ['operator', 'agent', 'admin'].forEach(r => {
       document.getElementById('view-' + r).classList.toggle('hidden', r !== role);
@@ -81,9 +95,6 @@
 
   document.querySelectorAll('.role-tab').forEach(btn => btn.addEventListener('click', () => setRole(btn.dataset.role)));
 
-  // =========================================================================
-  // CARGA DE DATOS REALES DESDE SUPABASE
-  // =========================================================================
   async function loadLiveData() {
     if (!state.isLive) return;
     const [{ data: agents }, { data: ops }] = await Promise.all([
@@ -122,9 +133,6 @@
       .subscribe();
   }
 
-  // =========================================================================
-  // RENDER DE LAS 3 VISTAS
-  // =========================================================================
   function renderOperator() {
     const pending = state.operations.filter(o => o.status === 'pendiente' || o.status === 'en_proceso');
     const completed = state.operations.filter(o => o.status === 'completado');
@@ -139,48 +147,48 @@
 
     const qEl = document.getElementById('op-queue');
     if (!state.operations.length) {
-      qEl.innerHTML = '<div class="text-xs text-slate-400 py-6 text-center">Sin operaciones registradas aún.</div>';
+      qEl.innerHTML = '<div class="text-xs text-slate-500 py-6 text-center">Sin operaciones registradas aún.</div>';
     } else {
       qEl.innerHTML = [...state.operations].reverse().map(op => {
         const ag = getAgent(op.agent_id);
         const isDone = op.status === 'completado';
         const badge = isDone
-          ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-medium">✓ Completado</span>'
-          : '<span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 font-medium">⏳ Pendiente</span>';
+          ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-brandGreen font-semibold">✓ Completado</span>'
+          : '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">⏳ Pendiente</span>';
         return `
-          <div class="p-3 rounded-xl border border-slate-800 bg-slate-950 space-y-2 text-xs">
+          <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2 text-xs">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="font-semibold">#${op.id} · ${ag ? ag.business_name : op.agent_id} <span class="text-slate-400 font-normal">(${fmtTime(op.created_at)})</span></div>
+              <div class="font-bold text-slate-900">#${op.id} · ${ag ? ag.business_name : op.agent_id} <span class="text-slate-500 font-normal">(${fmtTime(op.created_at)})</span></div>
               ${badge}
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <div class="p-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-1">
+              <div class="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-1">
                 <div class="min-w-0">
-                  <div class="text-slate-400">${op.dest_bank} · Cuenta/CCI</div>
-                  <div class="font-mono font-semibold truncate">${op.account_number}</div>
+                  <div class="text-slate-500">${op.dest_bank} · Cuenta/CCI</div>
+                  <div class="font-mono font-bold text-slate-900 truncate">${op.account_number}</div>
                 </div>
-                <button type="button" onclick="copyText('${op.account_number}', 'Cuenta')" class="px-2 py-1 rounded bg-slate-950 border border-slate-700 hover:bg-slate-800 cursor-pointer shrink-0">Copiar</button>
+                <button type="button" onclick="copyText('${op.account_number}', 'Cuenta')" class="px-2 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:border-brandBlue hover:text-brandBlue cursor-pointer shrink-0 font-medium">Copiar</button>
               </div>
-              <div class="p-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-1">
+              <div class="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-1">
                 <div class="min-w-0">
-                  <div class="text-slate-400">Titular</div>
-                  <div class="font-semibold truncate">${op.recipient_name}</div>
+                  <div class="text-slate-500">Titular</div>
+                  <div class="font-bold text-slate-900 truncate">${op.recipient_name}</div>
                 </div>
-                <button type="button" onclick="copyText('${op.recipient_name}', 'Titular')" class="px-2 py-1 rounded bg-slate-950 border border-slate-700 hover:bg-slate-800 cursor-pointer shrink-0">Copiar</button>
+                <button type="button" onclick="copyText('${op.recipient_name}', 'Titular')" class="px-2 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:border-brandBlue hover:text-brandBlue cursor-pointer shrink-0 font-medium">Copiar</button>
               </div>
-              <div class="p-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-1">
+              <div class="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-1">
                 <div>
-                  <div class="text-slate-400">Monto · Com. ${(Number(op.commission_rate)*100).toFixed(2)}%</div>
-                  <div class="font-mono font-bold">${money(op.amount)} <span class="text-emerald-400 font-normal">(+${money(op.commission_amount)})</span></div>
+                  <div class="text-slate-500">Monto · Com. ${(Number(op.commission_rate)*100).toFixed(2)}%</div>
+                  <div class="font-mono font-bold text-slate-900">${money(op.amount)} <span class="text-brandGreen font-semibold">(+${money(op.commission_amount)})</span></div>
                 </div>
-                <button type="button" onclick="copyText('${Number(op.amount).toFixed(2)}', 'Monto')" class="px-2 py-1 rounded bg-slate-950 border border-slate-700 hover:bg-slate-800 cursor-pointer shrink-0">Copiar</button>
+                <button type="button" onclick="copyText('${Number(op.amount).toFixed(2)}', 'Monto')" class="px-2 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:border-brandBlue hover:text-brandBlue cursor-pointer shrink-0 font-medium">Copiar</button>
               </div>
             </div>
             ${isDone
-              ? `<div class="flex items-center justify-between text-slate-400"><span>Voucher: <span class="font-mono text-slate-200">${op.voucher_path || 'Sin archivo'}</span></span>${op.voucher_path && state.isLive ? `<button type="button" onclick="openVoucher('${op.voucher_path}')" class="text-blue-400 hover:underline cursor-pointer">Ver voucher</button>` : ''}</div>`
+              ? `<div class="flex items-center justify-between text-slate-500"><span>Voucher: <span class="font-mono text-slate-800">${op.voucher_path || 'Sin archivo'}</span></span>${op.voucher_path && state.isLive ? `<button type="button" onclick="openVoucher('${op.voucher_path}')" class="text-brandBlue font-semibold hover:underline cursor-pointer">Ver voucher</button>` : ''}</div>`
               : `<div class="flex flex-wrap items-center justify-end gap-2 pt-1">
-                  <button type="button" onclick="pickVoucherAndComplete(${op.id})" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold cursor-pointer">📎 Subir voucher y Completar</button>
-                  <button type="button" onclick="completeOp(${op.id}, null)" class="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:text-white cursor-pointer">Completar sin foto</button>
+                  <button type="button" onclick="pickVoucherAndComplete(${op.id})" class="px-3 py-1.5 rounded-lg bg-brandGreen hover:opacity-95 text-white font-semibold cursor-pointer">📎 Subir voucher y Completar</button>
+                  <button type="button" onclick="completeOp(${op.id}, null)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer font-medium">Completar sin foto</button>
                 </div>`
             }
           </div>
@@ -193,21 +201,21 @@
       const due = Number(ag.previous_day_due);
       const hasDue = due > 0;
       return `
-        <div class="p-3 rounded-xl border border-slate-800 bg-slate-950 space-y-2 text-xs">
+        <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2 text-xs">
           <div class="flex items-center justify-between gap-2">
-            <div class="font-semibold truncate">${ag.business_name}</div>
-            <span class="font-mono font-bold ${hasDue ? 'text-amber-400' : 'text-emerald-400'}">${hasDue ? money(due) : 'Al día'}</span>
+            <div class="font-bold text-slate-900 truncate">${ag.business_name}</div>
+            <span class="font-mono font-bold ${hasDue ? 'text-amber-600' : 'text-brandGreen'}">${hasDue ? money(due) : 'Al día'}</span>
           </div>
-          <div class="text-slate-400">${ag.district} · Tasa ${(Number(ag.commission_rate)*100).toFixed(2)}% ${ag.is_blocked ? '· <strong class="text-rose-400">BLOQUEADO</strong>' : ''}</div>
+          <div class="text-slate-500">${ag.district} · Tasa ${(Number(ag.commission_rate)*100).toFixed(2)}% ${ag.is_blocked ? '· <strong class="text-brandRed">BLOQUEADO</strong>' : ''}</div>
           ${hasDue ? `
             <div class="flex flex-wrap gap-1.5 pt-1">
-              <button type="button" onclick="approveDeposit('${ag.id}', ${due})" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer">✓ Confirmar abono BN</button>
-              <button type="button" onclick="applyNoonPenalty('${ag.id}')" class="px-2.5 py-1 rounded-lg border border-rose-500/60 text-rose-400 font-medium hover:bg-rose-950/40 cursor-pointer">Corte 12:01 (+${(Number(ag.commission_rate)*100).toFixed(1)}%)</button>
+              <button type="button" onclick="approveDeposit('${ag.id}', ${due})" class="px-2.5 py-1 rounded-lg bg-brandBlue hover:opacity-95 text-white font-semibold cursor-pointer">✓ Confirmar abono BN</button>
+              <button type="button" onclick="applyNoonPenalty('${ag.id}')" class="px-2.5 py-1 rounded-lg border border-brandRed text-brandRed bg-rose-50 font-semibold hover:bg-rose-100 cursor-pointer">Corte 12:01 (+${(Number(ag.commission_rate)*100).toFixed(1)}%)</button>
             </div>
           ` : ''}
         </div>
       `;
-    }).join('') || '<div class="text-xs text-slate-400">Sin agentes registrados aún.</div>';
+    }).join('') || '<div class="text-xs text-slate-500">Sin agentes registrados aún.</div>';
   }
 
   function renderAgent() {
@@ -228,8 +236,8 @@
     const pct = Math.min(100, (Number(ag.today_used) / Number(ag.daily_limit)) * 100);
 
     document.getElementById('agentStatusBadge').innerHTML = ag.is_blocked
-      ? '<span class="text-rose-400">⛔ Suspendido (12:01 p. m.)</span>'
-      : '<span class="text-emerald-400">● Activo para operar</span>';
+      ? '<span class="text-brandRed">⛔ Suspendido (12:01 p. m.)</span>'
+      : '<span class="text-brandGreen">● Activo para operar</span>';
     document.getElementById('agentBlockedBanner').classList.toggle('hidden', !ag.is_blocked);
     document.getElementById('f-submit').disabled = ag.is_blocked;
     document.getElementById('f-submit').classList.toggle('opacity-50', ag.is_blocked);
@@ -243,18 +251,18 @@
 
     const myOps = state.operations.filter(o => o.agent_id === ag.id).reverse();
     document.getElementById('ag-history').innerHTML = myOps.length ? myOps.map(op => `
-      <div class="p-3 rounded-xl border border-slate-800 bg-slate-950 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div>
-          <div class="font-semibold">#${op.id} · ${op.dest_bank} — ${op.recipient_name}</div>
-          <div class="text-slate-400 font-mono">${op.account_number} · ${money(op.amount)} (Com. ${money(op.commission_amount)})</div>
+          <div class="font-bold text-slate-900">#${op.id} · ${op.dest_bank} — ${op.recipient_name}</div>
+          <div class="text-slate-500 font-mono">${op.account_number} · ${money(op.amount)} (Com. ${money(op.commission_amount)})</div>
         </div>
         <div>
           ${op.status === 'completado'
-            ? `<button type="button" onclick="openVoucher('${op.voucher_path || ''}')" class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-emerald-400 font-medium cursor-pointer">📄 Ver Voucher</button>`
-            : `<span class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-amber-300 font-medium">⏳ En cola de Keyla</span>`}
+            ? `<button type="button" onclick="openVoucher('${op.voucher_path || ''}')" class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-brandGreen font-semibold cursor-pointer">📄 Ver Voucher</button>`
+            : `<span class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 font-semibold">⏳ En cola de Keyla</span>`}
         </div>
       </div>
-    `).join('') : '<div class="text-xs text-slate-400 py-4 text-center">Sin pedidos enviados aún.</div>';
+    `).join('') : '<div class="text-xs text-slate-500 py-4 text-center">Sin pedidos enviados aún.</div>';
   }
 
   function renderAdmin() {
@@ -279,30 +287,30 @@
       return `
         <div class="space-y-1 text-xs">
           <div class="flex justify-between">
-            <span class="font-medium">${b} ${warn ? '<span class="text-rose-400 font-semibold">⚠ Cerca del tope diario</span>' : ''}</span>
-            <span class="font-mono tabular-nums">${money(used)} / ${money(BANK_LIMIT)} (${pct.toFixed(0)}%)</span>
+            <span class="font-semibold text-slate-800">${b} ${warn ? '<span class="text-brandRed font-bold">⚠ Cerca del tope diario</span>' : ''}</span>
+            <span class="font-mono tabular-nums text-slate-600">${money(used)} / ${money(BANK_LIMIT)} (${pct.toFixed(0)}%)</span>
           </div>
-          <div class="w-full h-2.5 rounded-full bg-slate-950 overflow-hidden">
-            <div class="h-full transition-all ${warn ? 'bg-rose-500' : 'bg-blue-500'}" style="width:${pct}%"></div>
+          <div class="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
+            <div class="h-full transition-all ${warn ? 'bg-brandRed' : 'bg-brandBlue'}" style="width:${pct}%"></div>
           </div>
         </div>
       `;
     }).join('');
 
     document.getElementById('ad-agents-tbody').innerHTML = state.agents.map(ag => `
-      <tr class="border-b border-slate-800">
+      <tr class="border-b border-slate-200 hover:bg-slate-50">
         <td class="py-2.5 pr-3">
-          <div class="font-semibold">${ag.business_name}</div>
-          <div class="text-slate-400">${ag.owner_name} · ${ag.district} · ${ag.owner_email}</div>
+          <div class="font-bold text-slate-900">${ag.business_name}</div>
+          <div class="text-slate-500">${ag.owner_name} · ${ag.district} · ${ag.owner_email}</div>
         </td>
-        <td class="py-2.5 pr-3 font-mono font-semibold">${(Number(ag.commission_rate)*100).toFixed(2)}%</td>
-        <td class="py-2.5 pr-3 font-mono">Nivel ${ag.credit_tier} (${money(ag.daily_limit)})</td>
-        <td class="py-2.5 pr-3 font-mono">${money(ag.today_used)}</td>
-        <td class="py-2.5 pr-3 font-mono ${Number(ag.previous_day_due) > 0 ? 'text-amber-400 font-semibold' : ''}">${money(ag.previous_day_due)}</td>
-        <td class="py-2.5 pr-3">${ag.is_blocked ? '<span class="text-rose-400 font-semibold">Bloqueado</span>' : '<span class="text-emerald-400">Activo</span>'}</td>
+        <td class="py-2.5 pr-3 font-mono font-bold text-brandGreen">${(Number(ag.commission_rate)*100).toFixed(2)}%</td>
+        <td class="py-2.5 pr-3 font-mono text-slate-700">Nivel ${ag.credit_tier} (${money(ag.daily_limit)})</td>
+        <td class="py-2.5 pr-3 font-mono text-slate-700">${money(ag.today_used)}</td>
+        <td class="py-2.5 pr-3 font-mono ${Number(ag.previous_day_due) > 0 ? 'text-amber-600 font-bold' : 'text-slate-500'}">${money(ag.previous_day_due)}</td>
+        <td class="py-2.5 pr-3">${ag.is_blocked ? '<span class="text-brandRed font-bold">Bloqueado</span>' : '<span class="text-brandGreen font-semibold">Activo</span>'}</td>
         <td class="py-2.5 text-right whitespace-nowrap space-x-1">
-          ${ag.credit_tier < 3 ? `<button type="button" onclick="upgradeTier('${ag.id}')" class="px-2 py-1 rounded border border-slate-700 bg-slate-950 hover:bg-slate-800 cursor-pointer">⬆ Subir nivel</button>` : ''}
-          <button type="button" onclick="toggleBlock('${ag.id}', ${!ag.is_blocked})" class="px-2 py-1 rounded border border-slate-700 bg-slate-950 hover:bg-slate-800 cursor-pointer">${ag.is_blocked ? 'Desbloquear' : 'Bloquear'}</button>
+          ${ag.credit_tier < 3 ? `<button type="button" onclick="upgradeTier('${ag.id}')" class="px-2 py-1 rounded border border-slate-300 bg-white hover:border-brandBlue hover:text-brandBlue cursor-pointer font-medium">⬆ Subir nivel</button>` : ''}
+          <button type="button" onclick="toggleBlock('${ag.id}', ${!ag.is_blocked})" class="px-2 py-1 rounded border border-slate-300 bg-white hover:border-brandRed hover:text-brandRed cursor-pointer font-medium">${ag.is_blocked ? 'Desbloquear' : 'Bloquear'}</button>
         </td>
       </tr>
     `).join('');
@@ -314,9 +322,6 @@
     renderAdmin();
   }
 
-  // =========================================================================
-  // ACCIONES (DUAL: SUPABASE REAL / DEMO)
-  // =========================================================================
   window.pickVoucherAndComplete = function (opId) {
     state.pendingVoucherOpId = opId;
     document.getElementById('voucherFileInput').click();
@@ -561,21 +566,18 @@
     renderAll();
   });
 
-  // =========================================================================
-  // AUTH FLOW (SUPABASE REAL) O INICIO INMEDIATO EN MODO DEMO
-  // =========================================================================
   document.getElementById('tabLogin').addEventListener('click', () => {
     state.authMode = 'login';
-    document.getElementById('tabLogin').className = 'flex-1 py-1.5 rounded-lg bg-blue-600 text-white font-semibold cursor-pointer';
-    document.getElementById('tabRegister').className = 'flex-1 py-1.5 rounded-lg text-slate-400 font-medium cursor-pointer';
+    document.getElementById('tabLogin').className = 'flex-1 py-2 rounded-lg bg-brandBlue text-white font-semibold cursor-pointer transition';
+    document.getElementById('tabRegister').className = 'flex-1 py-2 rounded-lg text-slate-600 font-medium cursor-pointer transition';
     document.getElementById('regNameWrap').classList.add('hidden');
     document.getElementById('authSubmitBtn').textContent = 'Ingresar';
   });
 
   document.getElementById('tabRegister').addEventListener('click', () => {
     state.authMode = 'register';
-    document.getElementById('tabRegister').className = 'flex-1 py-1.5 rounded-lg bg-blue-600 text-white font-semibold cursor-pointer';
-    document.getElementById('tabLogin').className = 'flex-1 py-1.5 rounded-lg text-slate-400 font-medium cursor-pointer';
+    document.getElementById('tabRegister').className = 'flex-1 py-2 rounded-lg bg-brandBlue text-white font-semibold cursor-pointer transition';
+    document.getElementById('tabLogin').className = 'flex-1 py-2 rounded-lg text-slate-600 font-medium cursor-pointer transition';
     document.getElementById('regNameWrap').classList.remove('hidden');
     document.getElementById('authSubmitBtn').textContent = 'Crear cuenta';
   });
@@ -591,7 +593,7 @@
     if (state.authMode === 'register') {
       const { error } = await sb.auth.signUp({ email, password, options: { data: { full_name: fullName } } });
       if (error) { errEl.textContent = error.message; errEl.classList.remove('hidden'); return; }
-      showToast('Cuenta creada. Si pediste confirmación de correo, revisa tu bandeja.');
+      showToast('Cuenta creada correctamente.');
     } else {
       const { error } = await sb.auth.signInWithPassword({ email, password });
       if (error) { errEl.textContent = 'Credenciales incorrectas: ' + error.message; errEl.classList.remove('hidden'); return; }
@@ -621,7 +623,7 @@
 
     const mb = document.getElementById('modeBadge');
     mb.textContent = 'EN VIVO · SUPABASE';
-    mb.className = 'px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+    mb.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-brandGreen text-white';
     document.getElementById('userSubtitle').textContent = `${state.profile.full_name || state.profile.email} · Rol: ${state.profile.role.toUpperCase()}`;
 
     if (state.profile.role === 'agent') {
