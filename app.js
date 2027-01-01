@@ -28,6 +28,12 @@
       { id: 1003, agent_id: 'AG-002', op_type: 'deposito', dest_bank: 'BBVA', account_number: '0011-0234-0200451289', recipient_name: 'ELENA TORRES SALAZAR', amount: 1500, commission_rate: 0.002, commission_amount: 3.00, status: 'pendiente', created_at: new Date().toISOString(), voucher_path: null },
       { id: 1004, agent_id: 'AG-005', op_type: 'deposito', dest_bank: 'Interbank', account_number: '200-3004128901', recipient_name: 'FERRETERIA CAJAMARCA EIRL', amount: 650, commission_rate: 0.003, commission_amount: 1.95, status: 'pendiente', created_at: new Date().toISOString(), voucher_path: null },
     ],
+    supportMessages: [
+      { id: 1, agent_id: 'AG-005', sender_role: 'agent', sender_name: 'Agente BN Mercado Celendín', message: 'Hola soporte, tengo una consulta sobre una transferencia.', image_path: null, read_at: null, created_at: new Date().toISOString() },
+    ],
+    nextSupportId: 2,
+    supportAgentId: 'AG-005',
+    supportSignedUrls: {},
   };
 
   const money = n => 'S/ ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -148,12 +154,16 @@
 
   async function loadLiveData() {
     if (!state.isLive) return;
-    const [{ data: agents }, { data: ops }] = await Promise.all([
+    const [{ data: agents }, { data: ops }, supRes] = await Promise.all([
       sb.from('agents').select('*').order('created_at', { ascending: true }),
       sb.from('operations').select('*').order('id', { ascending: true }).limit(200),
+      sb.from('support_messages').select('*').order('id', { ascending: true }).limit(300),
     ]);
     state.agents = agents || [];
     state.operations = ops || [];
+    if (!supRes.error) {
+      state.supportMessages = supRes.data || [];
+    }
     if (state.profile.role === 'agent') {
       const mine = state.agents[0];
       if (!mine) {
@@ -163,8 +173,10 @@
       }
       document.getElementById('unlinkedAgentBox').classList.add('hidden');
       state.selectedAgentId = mine.id;
-    } else if (state.agents.length && !getAgent(state.selectedAgentId)) {
-      state.selectedAgentId = state.agents[0].id;
+      state.supportAgentId = mine.id;
+    } else if (state.agents.length) {
+      if (!getAgent(state.selectedAgentId)) state.selectedAgentId = state.agents[0].id;
+      if (!getAgent(state.supportAgentId)) state.supportAgentId = state.agents[0].id;
     }
     renderAll();
   }
@@ -340,6 +352,28 @@
         loadLiveData();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'agents' }, () => loadLiveData())
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'support_messages' }, payload => {
+        const msg = payload.new || {};
+        const mySide = getSupportMySide();
+        if (msg.sender_role && msg.sender_role !== mySide) {
+          const isModalOpen = !document.getElementById('supportModal')?.classList.contains('hidden');
+          const viewingSame = isModalOpen && state.supportAgentId === msg.agent_id;
+          if (viewingSame) {
+            markSupportRead(msg.agent_id);
+          } else {
+            const ag = getAgent(msg.agent_id);
+            const fromLabel = msg.sender_role === 'agent' ? (ag?.business_name || msg.sender_name || 'Agente') : 'Soporte Agente Móvil';
+            sendOrderAlert(
+              `💬 Mensaje de ${fromLabel}`,
+              msg.message || '📷 Envió una captura de pantalla'
+            );
+          }
+        }
+        loadLiveData();
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'support_messages' }, () => {
+        loadLiveData();
+      })
       .subscribe();
   }
 
@@ -590,6 +624,11 @@
     renderOperator();
     renderAgent();
     renderAdmin();
+    updateSupportBadge();
+    const sm = document.getElementById('supportModal');
+    if (sm && !sm.classList.contains('hidden')) {
+      renderSupport();
+    }
   }
 
   window.pickVoucherAndComplete = function (opId) {
@@ -1157,6 +1196,291 @@
     if (sb) await sb.auth.signOut();
     location.reload();
   });
+
+  // =========================================================================
+  // CHAT DE SOPORTE (Mensajes, Capturas y Confirmación de Lectura / Visto)
+  // =========================================================================
+  const supportModal = document.getElementById('supportModal');
+  const openSupportBtn = document.getElementById('openSupportBtn');
+  const closeSupportBtn = document.getElementById('closeSupportBtn');
+  const supportUnreadBadge = document.getElementById('supportUnreadBadge');
+  const supportAgentBar = document.getElementById('supportAgentBar');
+  const supportAgentSelect = document.getElementById('supportAgentSelect');
+  const supportMessagesEl = document.getElementById('supportMessages');
+  const supportSubtitle = document.getElementById('supportSubtitle');
+  const supportForm = document.getElementById('supportForm');
+  const supportTextInput = document.getElementById('supportTextInput');
+  const supportImageInput = document.getElementById('supportImageInput');
+  const supportAttachBtn = document.getElementById('supportAttachBtn');
+  const supportAttachPreview = document.getElementById('supportAttachPreview');
+  const supportAttachName = document.getElementById('supportAttachName');
+  const supportAttachClear = document.getElementById('supportAttachClear');
+  const supportSendBtn = document.getElementById('supportSendBtn');
+  let pendingSupportFile = null;
+  let markingSupportRead = false;
+
+  function getSupportMySide() {
+    if (state.isLive) return state.profile?.role === 'agent' ? 'agent' : 'staff';
+    return state.role === 'agent' ? 'agent' : 'staff';
+  }
+
+  function getActiveSupportAgentId() {
+    if (getSupportMySide() === 'agent') return state.selectedAgentId;
+    if (state.supportAgentId && getAgent(state.supportAgentId)) return state.supportAgentId;
+    return state.agents[0]?.id || null;
+  }
+
+  function updateSupportBadge() {
+    if (!supportUnreadBadge) return;
+    const mySide = getSupportMySide();
+    let unread = 0;
+    if (mySide === 'agent') {
+      const agId = state.selectedAgentId;
+      unread = state.supportMessages.filter(m => m.agent_id === agId && m.sender_role === 'staff' && !m.read_at).length;
+    } else {
+      unread = state.supportMessages.filter(m => m.sender_role === 'agent' && !m.read_at).length;
+    }
+    if (unread > 0) {
+      supportUnreadBadge.textContent = unread > 99 ? '99+' : String(unread);
+      supportUnreadBadge.classList.remove('hidden');
+    } else {
+      supportUnreadBadge.classList.add('hidden');
+    }
+  }
+
+  async function markSupportRead(agentId) {
+    if (!agentId || markingSupportRead) return;
+    const mySide = getSupportMySide();
+    const unreadFromOther = state.supportMessages.filter(
+      m => m.agent_id === agentId && m.sender_role !== mySide && !m.read_at
+    );
+    if (!unreadFromOther.length) return;
+
+    const nowIso = new Date().toISOString();
+    unreadFromOther.forEach(m => { m.read_at = nowIso; });
+    updateSupportBadge();
+
+    if (state.isLive) {
+      markingSupportRead = true;
+      try {
+        await sb.rpc('mark_support_read', { p_agent_id: agentId });
+      } catch (_) {}
+      finally {
+        markingSupportRead = false;
+      }
+    }
+  }
+
+  async function ensureSupportImageUrl(path) {
+    if (!path) return null;
+    if (path.startsWith('blob:') || path.startsWith('data:') || path.startsWith('http')) return path;
+    if (state.supportSignedUrls[path]) return state.supportSignedUrls[path];
+    if (!state.isLive) return null;
+    const { data, error } = await sb.storage.from('vouchers').createSignedUrl(path, 3600);
+    if (!error && data?.signedUrl) {
+      state.supportSignedUrls[path] = data.signedUrl;
+      return data.signedUrl;
+    }
+    return null;
+  }
+
+  window.openSupportImage = async function (path) {
+    if (!path) return;
+    if (path.startsWith('blob:') || path.startsWith('data:') || path.startsWith('http')) {
+      window.open(path, '_blank');
+      return;
+    }
+    await window.openVoucher(path);
+  };
+
+  function renderSupport() {
+    if (!supportMessagesEl) return;
+    const mySide = getSupportMySide();
+    const activeAgId = getActiveSupportAgentId();
+    if (activeAgId) state.supportAgentId = activeAgId;
+
+    if (supportAgentBar && supportAgentSelect) {
+      if (mySide === 'staff') {
+        supportAgentBar.classList.remove('hidden');
+        supportAgentSelect.innerHTML = state.agents.map(ag => {
+          const unread = state.supportMessages.filter(m => m.agent_id === ag.id && m.sender_role === 'agent' && !m.read_at).length;
+          const badgeTxt = unread > 0 ? ` (${unread} nuevo${unread > 1 ? 's' : ''})` : '';
+          return `<option value="${ag.id}" ${ag.id === activeAgId ? 'selected' : ''}>${escapeHtml(ag.business_name)}${badgeTxt}</option>`;
+        }).join('');
+        const agObj = getAgent(activeAgId);
+        if (supportSubtitle) supportSubtitle.textContent = agObj ? `Conversación con ${agObj.business_name}` : 'Selecciona un agente';
+      } else {
+        supportAgentBar.classList.add('hidden');
+        if (supportSubtitle) supportSubtitle.textContent = 'Mesa de ayuda · Mensajes y capturas';
+      }
+    }
+
+    const thread = state.supportMessages.filter(m => m.agent_id === activeAgId);
+    if (!thread.length) {
+      supportMessagesEl.innerHTML = '<div class="text-center text-slate-500 py-8">No hay mensajes aún. Escribe o adjunta una captura para iniciar el chat de soporte.</div>';
+    } else {
+      supportMessagesEl.innerHTML = thread.map(m => {
+        const isMine = m.sender_role === mySide;
+        const alignCls = isMine ? 'items-end' : 'items-start';
+        const bubbleCls = isMine
+          ? 'bg-emerald-600 text-white rounded-2xl rounded-br-sm'
+          : 'bg-white border border-slate-200 text-slate-900 rounded-2xl rounded-bl-sm';
+        const senderLabel = isMine
+          ? 'Tú'
+          : (m.sender_role === 'staff' ? (m.sender_name || 'Soporte') : (m.sender_name || 'Agente'));
+        const seenHtml = isMine
+          ? (m.read_at
+              ? `<span class="text-sky-200 font-bold ml-1.5">✓✓ Visto ${fmtTime(m.read_at)}</span>`
+              : `<span class="text-white/75 ml-1.5">✓ Enviado</span>`)
+          : '';
+        const imgPath = m.image_path;
+        let imgHtml = '';
+        if (imgPath) {
+          const cachedUrl = (imgPath.startsWith('blob:') || imgPath.startsWith('data:') || imgPath.startsWith('http'))
+            ? imgPath
+            : state.supportSignedUrls[imgPath];
+          if (cachedUrl) {
+            imgHtml = `<div class="mt-1.5"><img src="${cachedUrl}" alt="Captura" onclick="openSupportImage('${escapeHtml(imgPath)}')" class="max-h-48 rounded-lg border border-black/10 cursor-pointer object-contain bg-black/5" /></div>`;
+          } else {
+            imgHtml = `<div class="mt-1.5"><button type="button" onclick="openSupportImage('${escapeHtml(imgPath)}')" class="px-2.5 py-1 rounded-lg ${isMine ? 'bg-white/20 text-white' : 'bg-blue-50 text-brandBlue border border-brandBlue/30'} font-semibold cursor-pointer">🖼️ Ver captura</button></div>`;
+            ensureSupportImageUrl(imgPath).then(url => {
+              if (url && supportModal && !supportModal.classList.contains('hidden')) renderSupport();
+            });
+          }
+        }
+        return `
+          <div class="flex flex-col ${alignCls}">
+            <div class="max-w-[85%] px-3 py-2 shadow-sm ${bubbleCls}">
+              <div class="text-[11px] font-bold ${isMine ? 'text-emerald-100' : 'text-brandBlue'} mb-0.5">${escapeHtml(senderLabel)}</div>
+              ${m.message ? `<div class="whitespace-pre-wrap break-words leading-snug">${escapeHtml(m.message)}</div>` : ''}
+              ${imgHtml}
+              <div class="text-[10px] mt-1 text-right ${isMine ? 'text-white/80' : 'text-slate-400'}">
+                ${fmtTime(m.created_at)}${seenHtml}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+      supportMessagesEl.scrollTop = supportMessagesEl.scrollHeight;
+    }
+
+    if (activeAgId) {
+      markSupportRead(activeAgId);
+    }
+  }
+
+  function clearSupportAttachment() {
+    pendingSupportFile = null;
+    if (supportImageInput) supportImageInput.value = '';
+    if (supportAttachPreview) supportAttachPreview.classList.add('hidden');
+  }
+
+  if (openSupportBtn && supportModal) {
+    openSupportBtn.addEventListener('click', () => {
+      if (getSupportMySide() === 'staff') {
+        const unreadMsg = state.supportMessages.find(m => m.sender_role === 'agent' && !m.read_at);
+        if (unreadMsg) state.supportAgentId = unreadMsg.agent_id;
+      } else {
+        state.supportAgentId = state.selectedAgentId;
+      }
+      supportModal.classList.remove('hidden');
+      renderSupport();
+    });
+  }
+
+  if (closeSupportBtn && supportModal) {
+    closeSupportBtn.addEventListener('click', () => {
+      supportModal.classList.add('hidden');
+    });
+  }
+
+  if (supportAgentSelect) {
+    supportAgentSelect.addEventListener('change', () => {
+      state.supportAgentId = supportAgentSelect.value;
+      renderSupport();
+    });
+  }
+
+  if (supportAttachBtn && supportImageInput) {
+    supportAttachBtn.addEventListener('click', () => supportImageInput.click());
+    supportImageInput.addEventListener('change', e => {
+      const file = e.target.files?.[0] || null;
+      pendingSupportFile = file;
+      if (file && supportAttachPreview && supportAttachName) {
+        supportAttachName.textContent = `📷 ${file.name}`;
+        supportAttachPreview.classList.remove('hidden');
+      } else {
+        clearSupportAttachment();
+      }
+    });
+  }
+
+  if (supportAttachClear) {
+    supportAttachClear.addEventListener('click', clearSupportAttachment);
+  }
+
+  if (supportForm) {
+    supportForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      const text = (supportTextInput?.value || '').trim();
+      const file = pendingSupportFile;
+      if (!text && !file) return;
+
+      const agId = getActiveSupportAgentId();
+      if (!agId) return showToast('No hay un agente seleccionado para el chat.');
+
+      supportSendBtn.disabled = true;
+      supportSendBtn.textContent = '...';
+      try {
+        if (state.isLive) {
+          let imagePath = null;
+          if (file) {
+            const ext = (file.name.split('.').pop() || 'jpg').replace(/[^a-zA-Z0-9]/g, '');
+            const path = `soporte/sup-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}.${ext || 'jpg'}`;
+            const { error: upErr } = await sb.storage.from('vouchers').upload(path, file, { upsert: true });
+            if (upErr) return showToast('Error subiendo captura: ' + upErr.message);
+            imagePath = path;
+          }
+          const { error } = await sb.rpc('send_support_message', {
+            p_agent_id: agId,
+            p_message: text || null,
+            p_image_path: imagePath,
+          });
+          if (error) {
+            if (error.message && error.message.includes('send_support_message')) {
+              return showToast('Ejecuta supabase/migration_v1_4.sql en Supabase SQL Editor para activar el chat de Soporte.');
+            }
+            return showToast('Error enviando mensaje: ' + error.message);
+          }
+          supportTextInput.value = '';
+          clearSupportAttachment();
+          await loadLiveData();
+          renderSupport();
+        } else {
+          const mySide = getSupportMySide();
+          const ag = getAgent(agId);
+          const localUrl = file ? URL.createObjectURL(file) : null;
+          state.supportMessages.push({
+            id: state.nextSupportId++,
+            agent_id: agId,
+            sender_role: mySide,
+            sender_name: mySide === 'agent' ? (ag?.business_name || 'Agente') : (state.role === 'admin' ? 'Gerencia' : 'Keyla (Soporte)'),
+            message: text || null,
+            image_path: localUrl,
+            read_at: null,
+            created_at: new Date().toISOString(),
+          });
+          supportTextInput.value = '';
+          clearSupportAttachment();
+          updateSupportBadge();
+          renderSupport();
+        }
+      } finally {
+        supportSendBtn.disabled = false;
+        supportSendBtn.textContent = 'Enviar';
+      }
+    });
+  }
 
   async function bootLiveSession() {
     const { data: { session } } = await sb.auth.getSession();

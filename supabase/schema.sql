@@ -508,3 +508,109 @@ grant execute on function
   public.set_agent_blocked,
   public.admin_rollover_day
 to authenticated;
+
+-- 6. CHAT DE SOPORTE (Mensajes, capturas y visto)
+create table if not exists public.support_messages (
+  id bigserial primary key,
+  agent_id uuid not null references public.agents(id) on delete cascade,
+  sender_role text not null check (sender_role in ('agent', 'staff')),
+  sender_id uuid references public.profiles(id),
+  sender_name text,
+  message text,
+  image_path text,
+  read_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+grant select on public.support_messages to authenticated;
+alter table public.support_messages enable row level security;
+
+drop policy if exists "support_read" on public.support_messages;
+create policy "support_read" on public.support_messages for select
+  using (
+    public.current_role() in ('admin', 'operator')
+    or agent_id in (select id from public.agents where profile_id = auth.uid())
+  );
+
+do $$
+begin
+  alter publication supabase_realtime add table public.support_messages;
+exception when duplicate_object then null;
+end $$;
+
+create or replace function public.send_support_message(
+  p_agent_id uuid,
+  p_message text default null,
+  p_image_path text default null
+) returns public.support_messages
+language plpgsql security definer as $$
+declare
+  v_role text;
+  v_sender_role text;
+  v_sender_name text;
+  v_agent_id uuid;
+  v_msg public.support_messages;
+begin
+  if coalesce(trim(p_message), '') = '' and coalesce(trim(p_image_path), '') = '' then
+    raise exception 'MENSAJE_VACIO';
+  end if;
+
+  select role, coalesce(full_name, email) into v_role, v_sender_name
+  from public.profiles where id = auth.uid();
+
+  if v_role in ('admin', 'operator') then
+    v_sender_role := 'staff';
+    v_agent_id := p_agent_id;
+  else
+    select id, business_name into v_agent_id, v_sender_name
+    from public.agents where profile_id = auth.uid();
+    if not found then raise exception 'AGENTE_NO_VINCULADO'; end if;
+    v_sender_role := 'agent';
+  end if;
+
+  insert into public.support_messages (
+    agent_id, sender_role, sender_id, sender_name, message, image_path
+  ) values (
+    v_agent_id, v_sender_role, auth.uid(), v_sender_name, nullif(trim(p_message), ''), nullif(trim(p_image_path), '')
+  ) returning * into v_msg;
+
+  return v_msg;
+end;
+$$;
+
+create or replace function public.mark_support_read(
+  p_agent_id uuid
+) returns integer
+language plpgsql security definer as $$
+declare
+  v_role text;
+  v_agent_id uuid;
+  v_count integer;
+begin
+  v_role := public.current_role();
+  if v_role in ('admin', 'operator') then
+    update public.support_messages
+    set read_at = now()
+    where agent_id = p_agent_id
+      and sender_role = 'agent'
+      and read_at is null;
+  else
+    select id into v_agent_id from public.agents where profile_id = auth.uid();
+    if not found then return 0; end if;
+    update public.support_messages
+    set read_at = now()
+    where agent_id = v_agent_id
+      and sender_role = 'staff'
+      and read_at is null;
+  end if;
+
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+
+grant execute on function
+  public.send_support_message(uuid, text, text),
+  public.mark_support_read(uuid)
+to authenticated;
+
