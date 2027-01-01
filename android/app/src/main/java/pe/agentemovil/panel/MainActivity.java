@@ -11,6 +11,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
+import android.media.MediaPlayer;
+import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
@@ -33,11 +35,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class MainActivity extends AppCompatActivity {
     private static final String APP_URL = "https://neissermichel.github.io/agente-movil-panel/";
-    private static final String CHANNEL_ID = "agente_movil_pedidos_v1";
+    private static final String CHANNEL_TONE = "agente_movil_pedidos_v1";
+    private static final String CHANNEL_VOICE = "agente_movil_voz_v1";
     private final AtomicInteger notifId = new AtomicInteger(100);
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
+    private MediaPlayer activePlayer;
 
     private final ActivityResultLauncher<String> notifPermissionLauncher =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {});
@@ -56,28 +60,38 @@ public class MainActivity extends AppCompatActivity {
                 filePathCallback = null;
             });
 
-    private void createNotificationChannel() {
+    private void createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm == null) return;
+
             Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
             AudioAttributes audioAttrs = new AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                     .build();
 
-            NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID,
-                    "Nuevos pedidos de agentes",
+            NotificationChannel toneChannel = new NotificationChannel(
+                    CHANNEL_TONE,
+                    "Alertas con tono del teléfono",
                     NotificationManager.IMPORTANCE_HIGH
             );
-            channel.setDescription("Alertas con sonido y vibración cada vez que un agente envía un depósito o transferencia.");
-            channel.enableVibration(true);
-            channel.setVibrationPattern(new long[]{0, 250, 150, 250});
-            channel.setSound(soundUri, audioAttrs);
+            toneChannel.setDescription("Notificaciones con sonido del teléfono.");
+            toneChannel.enableVibration(true);
+            toneChannel.setVibrationPattern(new long[]{0, 250, 150, 250});
+            toneChannel.setSound(soundUri, audioAttrs);
+            nm.createNotificationChannel(toneChannel);
 
-            NotificationManager nm = getSystemService(NotificationManager.class);
-            if (nm != null) {
-                nm.createNotificationChannel(channel);
-            }
+            NotificationChannel voiceChannel = new NotificationChannel(
+                    CHANNEL_VOICE,
+                    "Alertas con voz (Agente Móvil)",
+                    NotificationManager.IMPORTANCE_HIGH
+            );
+            voiceChannel.setDescription("Notificaciones con voz hablada de Varón o Mujer.");
+            voiceChannel.enableVibration(true);
+            voiceChannel.setVibrationPattern(new long[]{0, 250, 150, 250});
+            voiceChannel.setSound(null, null);
+            nm.createNotificationChannel(voiceChannel);
         }
     }
 
@@ -88,6 +102,35 @@ public class MainActivity extends AppCompatActivity {
                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
             }
         }
+    }
+
+    private void playRawVoice(int rawResId) {
+        runOnUiThread(() -> {
+            try {
+                if (activePlayer != null) {
+                    activePlayer.release();
+                    activePlayer = null;
+                }
+                activePlayer = MediaPlayer.create(MainActivity.this, rawResId);
+                if (activePlayer != null) {
+                    activePlayer.setOnCompletionListener(mp -> {
+                        mp.release();
+                        if (activePlayer == mp) activePlayer = null;
+                    });
+                    activePlayer.start();
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void playDefaultTone() {
+        runOnUiThread(() -> {
+            try {
+                Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                Ringtone r = RingtoneManager.getRingtone(MainActivity.this, soundUri);
+                if (r != null) r.play();
+            } catch (Exception ignored) {}
+        });
     }
 
     public class AndroidBridge {
@@ -116,14 +159,34 @@ public class MainActivity extends AppCompatActivity {
             if (url == null || url.isEmpty()) return;
             runOnUiThread(() -> {
                 try {
-                    Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-                    startActivity(intent);
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
                 } catch (Exception ignored) {}
             });
         }
 
         @JavascriptInterface
+        public void playSoundMode(String mode) {
+            String m = mode != null ? mode : "varon";
+            if ("varon".equals(m)) {
+                playRawVoice(R.raw.notif_varon);
+            } else if ("mujer".equals(m)) {
+                playRawVoice(R.raw.notif_mujer);
+            } else if ("tono".equals(m)) {
+                playDefaultTone();
+            }
+        }
+
+        @JavascriptInterface
         public void notifyOrder(String title, String body) {
+            notifyOrderWithMode(title, body, "varon");
+        }
+
+        @JavascriptInterface
+        public void notifyOrderWithMode(String title, String body, String mode) {
+            String m = mode != null ? mode : "varon";
+            boolean useToneChannel = "tono".equals(m);
+            String channelId = useToneChannel ? CHANNEL_TONE : CHANNEL_VOICE;
+
             Intent openIntent = new Intent(MainActivity.this, MainActivity.class);
             openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             int flags = PendingIntent.FLAG_UPDATE_CURRENT;
@@ -132,22 +195,32 @@ public class MainActivity extends AppCompatActivity {
             }
             PendingIntent pi = PendingIntent.getActivity(MainActivity.this, 0, openIntent, flags);
 
-            Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-            NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, CHANNEL_ID)
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, channelId)
                     .setSmallIcon(R.mipmap.ic_launcher)
-                    .setContentTitle(title != null ? title : "Nuevo pedido AgenteMóvil")
-                    .setContentText(body != null ? body : "Tienes un nuevo depósito pendiente")
+                    .setContentTitle(title != null ? title : "Notificación de Agente Móvil")
+                    .setContentText(body != null ? body : "Tienes una actualización")
                     .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : ""))
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                     .setAutoCancel(true)
-                    .setSound(soundUri)
                     .setVibrate(new long[]{0, 250, 150, 250})
                     .setContentIntent(pi);
+
+            if (useToneChannel) {
+                builder.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION));
+            } else {
+                builder.setSilent(true);
+            }
 
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
                 nm.notify(notifId.incrementAndGet(), builder.build());
+            }
+
+            if ("varon".equals(m)) {
+                playRawVoice(R.raw.notif_varon);
+            } else if ("mujer".equals(m)) {
+                playRawVoice(R.raw.notif_mujer);
             }
         }
     }
@@ -157,7 +230,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        createNotificationChannel();
+        createNotificationChannels();
         requestNotifPermissionIfNeeded();
 
         webView = new WebView(this);
@@ -171,7 +244,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setAllowContentAccess(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " AgenteMovilAPK/1.1");
+        settings.setUserAgentString(settings.getUserAgentString() + " AgenteMovilAPK/1.3");
 
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
@@ -222,6 +295,15 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.loadUrl(APP_URL);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (activePlayer != null) {
+            activePlayer.release();
+            activePlayer = null;
+        }
+        super.onDestroy();
     }
 
     @Override

@@ -169,26 +169,92 @@
     renderAll();
   }
 
-  function sendOrderAlert(title, body) {
+  function getNotifMode() {
+    return localStorage.getItem('am_notif_mode') || 'varon';
+  }
+
+  function playWebSound(mode) {
+    if (mode === 'silencio') return;
+    if (mode === 'varon' || mode === 'mujer') {
+      try {
+        const a = new Audio(`./sounds/notif_${mode}.mp3`);
+        a.play().catch(() => beepAlert());
+        return;
+      } catch (_) {}
+    }
     beepAlert();
-    if (window.AndroidBridge && typeof window.AndroidBridge.notifyOrder === 'function') {
+  }
+
+  function previewNotifSound(mode) {
+    if (window.AndroidBridge && typeof window.AndroidBridge.playSoundMode === 'function') {
+      window.AndroidBridge.playSoundMode(mode);
+    } else {
+      playWebSound(mode);
+    }
+  }
+
+  function sendOrderAlert(title, body) {
+    const mode = getNotifMode();
+    if (window.AndroidBridge && typeof window.AndroidBridge.notifyOrderWithMode === 'function') {
+      window.AndroidBridge.notifyOrderWithMode(title, body, mode);
+    } else if (window.AndroidBridge && typeof window.AndroidBridge.notifyOrder === 'function') {
       window.AndroidBridge.notifyOrder(title, body);
-    } else if ('Notification' in window) {
-      if (Notification.permission === 'granted') {
-        new Notification(title, { body, icon: './logo.jpeg' });
-      } else if (Notification.permission !== 'denied') {
-        Notification.requestPermission().then(p => {
-          if (p === 'granted') new Notification(title, { body, icon: './logo.jpeg' });
-        });
+    } else {
+      playWebSound(mode);
+      if ('Notification' in window) {
+        if (Notification.permission === 'granted') {
+          new Notification(title, { body, icon: './logo.jpeg' });
+        } else if (Notification.permission !== 'denied') {
+          Notification.requestPermission().then(p => {
+            if (p === 'granted') new Notification(title, { body, icon: './logo.jpeg' });
+          });
+        }
       }
     }
     showToast(`${title} · ${body}`);
   }
 
+  // Modal de Configuraciones (Voz de Varón / Voz de Mujer / Tono / Silencio)
+  const settingsModal = document.getElementById('settingsModal');
+  const openSettingsBtn = document.getElementById('openSettingsBtn');
+  const closeSettingsBtn = document.getElementById('closeSettingsBtn');
+  const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+
+  if (openSettingsBtn && settingsModal) {
+    openSettingsBtn.addEventListener('click', () => {
+      const current = getNotifMode();
+      document.querySelectorAll('input[name="notifMode"]').forEach(r => {
+        r.checked = (r.value === current);
+      });
+      settingsModal.classList.remove('hidden');
+    });
+  }
+  if (closeSettingsBtn && settingsModal) {
+    closeSettingsBtn.addEventListener('click', () => settingsModal.classList.add('hidden'));
+  }
+  document.querySelectorAll('.preview-sound-btn').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      previewNotifSound(btn.dataset.preview);
+    });
+  });
+  if (saveSettingsBtn && settingsModal) {
+    saveSettingsBtn.addEventListener('click', () => {
+      const checked = document.querySelector('input[name="notifMode"]:checked');
+      const mode = checked ? checked.value : 'varon';
+      localStorage.setItem('am_notif_mode', mode);
+      settingsModal.classList.add('hidden');
+      const labels = { varon: 'Voz de Varón', mujer: 'Voz de Mujer', tono: 'Tono del teléfono', silencio: 'Silencio' };
+      showToast(`Notificación guardada: ${labels[mode] || mode}`);
+      if (mode !== 'silencio') previewNotifSound(mode);
+    });
+  }
+
   const testNotifBtn = document.getElementById('testNotifBtn');
   if (testNotifBtn) {
     testNotifBtn.addEventListener('click', () => {
-      sendOrderAlert('🔔 Nuevo depósito AgenteMóvil', 'BCP · S/ 850.00 — Prueba de alerta con sonido');
+      sendOrderAlert('🔔 Notificación de Agente Móvil', 'BCP · S/ 850.00 — Prueba de alerta con sonido');
     });
   }
 
@@ -208,7 +274,20 @@
         }
         loadLiveData();
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'operations' }, () => loadLiveData())
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'operations' }, payload => {
+        const op = payload.new || {};
+        const prev = payload.old || {};
+        if (op.status === 'completado' && prev.status !== 'completado') {
+          const isAgentOwner = state.profile?.role === 'agent' && state.selectedAgentId === op.agent_id;
+          if (isAgentOwner) {
+            sendOrderAlert(
+              '✅ Operación completada — AgenteMóvil',
+              `#${op.id} · ${op.dest_bank || ''} ${money(op.amount)} (${op.recipient_name || ''}). Voucher listo.`
+            );
+          }
+        }
+        loadLiveData();
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'agents' }, () => loadLiveData())
       .subscribe();
   }
