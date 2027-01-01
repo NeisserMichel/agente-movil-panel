@@ -29,6 +29,26 @@
   <!-- Toast -->
   <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-brandBlue text-white text-xs font-semibold shadow-xl"></div>
 
+  <!-- Modal de Actualización de la App Android -->
+  <div id="updateModal" class="hidden fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xl">
+      <div class="bg-brandYellow px-5 py-3.5 border-b-4 border-brandGreen flex items-center gap-2.5">
+        <span class="text-xl">🚀</span>
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">Nueva actualización disponible</h3>
+          <p id="updateVersionLabel" class="text-[11px] font-semibold text-slate-800">Versión nueva lista</p>
+        </div>
+      </div>
+      <div class="p-5 space-y-4 text-xs">
+        <p id="updateNotes" class="text-slate-600 leading-relaxed">Hay una versión más reciente de AgenteMóvil con mejoras.</p>
+        <div class="space-y-2">
+          <button id="updateDownloadBtn" type="button" class="w-full py-2.5 rounded-xl bg-brandGreen hover:opacity-95 text-white font-bold cursor-pointer transition shadow-sm">⬇ Descargar y actualizar ahora</button>
+          <button id="updateLaterBtn" type="button" class="w-full py-2 rounded-xl border border-slate-300 bg-slate-50 text-slate-600 font-medium hover:bg-slate-100 cursor-pointer transition">Recordar más tarde</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ========================================================= -->
   <!-- PANTALLA DE LOGIN / REGISTRO                              -->
   <!-- ========================================================= -->

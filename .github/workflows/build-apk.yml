@@ -47,10 +47,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk AgenteMovil.apk
-          if gh release view v1.1.0 >/dev/null 2>&1; then
-            gh release upload v1.1.0 AgenteMovil.apk --clobber
+          VER=$(python3 -c "import json; print(json.load(open('version.json'))['versionName'])")
+          NOTES=$(python3 -c "import json; print(json.load(open('version.json'))['notes'])")
+          TAG="v${VER}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" AgenteMovil.apk --clobber
           else
-            gh release create v1.1.0 AgenteMovil.apk \
-              --title "AgenteMóvil Perú v1.1.0 (APK Android)" \
-              --notes "Incluye notificaciones nativas con sonido y vibración para Keyla cada vez que un agente envía un depósito."
+            gh release create "$TAG" AgenteMovil.apk \
+              --title "AgenteMóvil Perú ${TAG} (APK Android)" \
+              --notes "${NOTES}"
           fi

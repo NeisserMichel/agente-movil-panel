@@ -61,11 +61,51 @@
     } catch (_) {}
   }
 
-  // Ocultar botón de descarga si ya está abierto dentro del APK
+  // Ocultar botón de descarga si ya está abierto dentro del APK y revisar actualizaciones
+  let latestApkUrl = 'https://github.com/NeisserMichel/agente-movil-panel/releases/latest/download/AgenteMovil.apk';
   if (navigator.userAgent.includes('AgenteMovilAPK')) {
     const dlBox = document.getElementById('apkDownloadBox');
     if (dlBox) dlBox.classList.add('hidden');
   }
+
+  async function checkAppUpdate() {
+    if (!window.AndroidBridge || typeof window.AndroidBridge.getVersionCode !== 'function') return;
+    try {
+      const currentCode = Number(window.AndroidBridge.getVersionCode() || 0);
+      const res = await fetch('./version.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const info = await res.json();
+      if (info && Number(info.versionCode) > currentCode) {
+        latestApkUrl = info.apkUrl || latestApkUrl;
+        document.getElementById('updateVersionLabel').textContent = `Versión ${info.versionName || info.versionCode} lista para instalar`;
+        document.getElementById('updateNotes').textContent = info.notes || 'Hay una versión más reciente de AgenteMóvil con mejoras.';
+        document.getElementById('updateModal').classList.remove('hidden');
+      }
+    } catch (_) {}
+  }
+
+  const updateDownloadBtn = document.getElementById('updateDownloadBtn');
+  if (updateDownloadBtn) {
+    updateDownloadBtn.addEventListener('click', () => {
+      if (window.AndroidBridge && typeof window.AndroidBridge.openExternalUrl === 'function') {
+        window.AndroidBridge.openExternalUrl(latestApkUrl);
+      } else {
+        window.location.href = latestApkUrl;
+      }
+    });
+  }
+  const updateLaterBtn = document.getElementById('updateLaterBtn');
+  if (updateLaterBtn) {
+    updateLaterBtn.addEventListener('click', () => {
+      document.getElementById('updateModal').classList.add('hidden');
+    });
+  }
+
+  checkAppUpdate();
+  setInterval(checkAppUpdate, 10 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkAppUpdate();
+  });
 
   window.copyText = function (val, label) {
     const str = String(val);
