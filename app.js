@@ -214,7 +214,17 @@
     showToast(`${title} · ${body}`);
   }
 
-  // Modal de Configuraciones (Voz de Varón / Voz de Mujer / Tono / Silencio)
+  // Tamaño de letra global (Normal 16px / Grande 19px / Muy grande 22px)
+  const FONT_SIZE_MAP = { normal: '16px', grande: '19px', muy_grande: '22px' };
+  function getFontSizeMode() {
+    return localStorage.getItem('am_font_size') || 'grande';
+  }
+  function applyFontSize(mode) {
+    document.documentElement.style.fontSize = FONT_SIZE_MAP[mode] || FONT_SIZE_MAP.grande;
+  }
+  applyFontSize(getFontSizeMode());
+
+  // Modal de Configuraciones (Tamaño de letra + Voz de Varón / Voz de Mujer / Tono / Silencio)
   const settingsModal = document.getElementById('settingsModal');
   const openSettingsBtn = document.getElementById('openSettingsBtn');
   const closeSettingsBtn = document.getElementById('closeSettingsBtn');
@@ -222,15 +232,27 @@
 
   if (openSettingsBtn && settingsModal) {
     openSettingsBtn.addEventListener('click', () => {
-      const current = getNotifMode();
+      const currentNotif = getNotifMode();
       document.querySelectorAll('input[name="notifMode"]').forEach(r => {
-        r.checked = (r.value === current);
+        r.checked = (r.value === currentNotif);
+      });
+      const currentFont = getFontSizeMode();
+      document.querySelectorAll('input[name="fontSizeMode"]').forEach(r => {
+        r.checked = (r.value === currentFont);
       });
       settingsModal.classList.remove('hidden');
     });
   }
+  document.querySelectorAll('input[name="fontSizeMode"]').forEach(r => {
+    r.addEventListener('change', () => {
+      if (r.checked) applyFontSize(r.value);
+    });
+  });
   if (closeSettingsBtn && settingsModal) {
-    closeSettingsBtn.addEventListener('click', () => settingsModal.classList.add('hidden'));
+    closeSettingsBtn.addEventListener('click', () => {
+      applyFontSize(getFontSizeMode());
+      settingsModal.classList.add('hidden');
+    });
   }
   document.querySelectorAll('.preview-sound-btn').forEach(btn => {
     btn.addEventListener('click', e => {
@@ -241,12 +263,19 @@
   });
   if (saveSettingsBtn && settingsModal) {
     saveSettingsBtn.addEventListener('click', () => {
-      const checked = document.querySelector('input[name="notifMode"]:checked');
-      const mode = checked ? checked.value : 'varon';
+      const checkedNotif = document.querySelector('input[name="notifMode"]:checked');
+      const mode = checkedNotif ? checkedNotif.value : 'varon';
       localStorage.setItem('am_notif_mode', mode);
+
+      const checkedFont = document.querySelector('input[name="fontSizeMode"]:checked');
+      const fontMode = checkedFont ? checkedFont.value : 'grande';
+      localStorage.setItem('am_font_size', fontMode);
+      applyFontSize(fontMode);
+
       settingsModal.classList.add('hidden');
-      const labels = { varon: 'Voz de Varón', mujer: 'Voz de Mujer', tono: 'Tono del teléfono', silencio: 'Silencio' };
-      showToast(`Notificación guardada: ${labels[mode] || mode}`);
+      const notifLabels = { varon: 'Voz de Varón', mujer: 'Voz de Mujer', tono: 'Tono del teléfono', silencio: 'Silencio' };
+      const fontLabels = { normal: 'Normal', grande: 'Grande', muy_grande: 'Muy grande' };
+      showToast(`Guardado: Letra ${fontLabels[fontMode] || fontMode} · ${notifLabels[mode] || mode}`);
       if (mode !== 'silencio') previewNotifSound(mode);
     });
   }
@@ -782,7 +811,7 @@
 
     const mb = document.getElementById('modeBadge');
     mb.textContent = 'EN VIVO · SUPABASE';
-    mb.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-brandGreen text-white';
+    mb.className = 'px-2 py-0.5 rounded-full text-xs font-bold bg-brandGreen text-white';
     document.getElementById('userSubtitle').textContent = `${state.profile.full_name || state.profile.email} · Rol: ${state.profile.role.toUpperCase()}`;
 
     if (state.profile.role === 'agent') {
