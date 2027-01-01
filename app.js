@@ -344,10 +344,18 @@
             );
           }
         } else if (isAgentOwner && op.status === 'rechazado' && prev.status !== 'rechazado') {
-          sendOrderAlert(
-            '❌ Retiro no confirmado — AgenteMóvil',
-            `#${op.id} · ${op.dest_bank || ''} ${money(op.amount)} — No llegó el dinero a la cuenta.`
-          );
+          if (op.op_type === 'retiro') {
+            sendOrderAlert(
+              '❌ Retiro no confirmado — AgenteMóvil',
+              `#${op.id} · ${op.dest_bank || ''} ${money(op.amount)} — No llegó el dinero a la cuenta.`
+            );
+          } else {
+            const reasonTxt = op.notes ? op.notes : 'Los datos no coinciden.';
+            sendOrderAlert(
+              '❌ Pedido NO realizado — AgenteMóvil',
+              `#${op.id} · ${op.dest_bank || ''} ${money(op.amount)} — ${reasonTxt}`
+            );
+          }
         }
         loadLiveData();
       })
@@ -403,7 +411,7 @@
         const badge = isDone
           ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-brandGreen font-semibold">${isRetiro ? '✓ Dinero confirmado' : '✓ Completado'}</span>`
           : isRejected
-            ? '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-brandRed font-semibold">✕ No llegó el dinero</span>'
+            ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-brandRed font-semibold">${isRetiro ? '✕ No llegó el dinero' : '✕ No realizado'}</span>`
             : '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">⏳ Pendiente</span>';
         const typeTag = isService
           ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-blue-100 text-brandBlue font-semibold">Pago servicio</span>'
@@ -442,7 +450,7 @@
                 ? `<div class="flex items-center justify-between text-slate-500"><span>${isRejected ? 'Estado: No llegó el dinero a la cuenta.' : 'Estado: Llegada de dinero confirmada.'}</span>${vPath ? `<button type="button" onclick="openVoucher('${vPath}')" class="text-brandBlue font-semibold hover:underline cursor-pointer">Ver voucher</button>` : ''}</div>`
                 : `<div class="flex flex-wrap items-center justify-end gap-2 pt-1">
                     <button type="button" onclick="completeOp(${op.id}, '${vPath || ''}')" class="px-3 py-1.5 rounded-lg bg-brandGreen hover:opacity-95 text-white font-semibold cursor-pointer">✅ Sí llegó el dinero</button>
-                    <button type="button" onclick="rejectOp(${op.id})" class="px-3 py-1.5 rounded-lg bg-brandRed hover:opacity-95 text-white font-semibold cursor-pointer">❌ No llegó el dinero</button>
+                    <button type="button" onclick="rejectOp(${op.id}, 'No llegó el dinero')" class="px-3 py-1.5 rounded-lg bg-brandRed hover:opacity-95 text-white font-semibold cursor-pointer">❌ No llegó el dinero</button>
                   </div>`
               }
             </div>
@@ -480,10 +488,13 @@
             </div>
             ${isDone
               ? `<div class="flex items-center justify-between text-slate-500"><span>Voucher: <span class="font-mono text-slate-800">${vPath || 'Sin archivo'}</span></span>${vPath && state.isLive ? `<button type="button" onclick="openVoucher('${vPath}')" class="text-brandBlue font-semibold hover:underline cursor-pointer">Ver voucher</button>` : ''}</div>`
-              : `<div class="flex flex-wrap items-center justify-end gap-2 pt-1">
-                  <button type="button" onclick="pickVoucherAndComplete(${op.id})" class="px-3 py-1.5 rounded-lg bg-brandGreen hover:opacity-95 text-white font-semibold cursor-pointer">📎 Subir voucher y Completar</button>
-                  <button type="button" onclick="completeOp(${op.id}, null)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer font-medium">Completar sin foto</button>
-                </div>`
+              : isRejected
+                ? `<div class="text-brandRed font-medium">Motivo: ${escapeHtml(op.notes || 'Los datos enviados no coinciden')}</div>`
+                : `<div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <button type="button" onclick="pickVoucherAndComplete(${op.id})" class="px-3 py-1.5 rounded-lg bg-brandGreen hover:opacity-95 text-white font-semibold cursor-pointer">📎 Subir voucher y Completar</button>
+                    <button type="button" onclick="completeOp(${op.id}, null)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer font-medium">Completar sin foto</button>
+                    <button type="button" onclick="openRejectOpModal(${op.id})" class="px-3 py-1.5 rounded-lg bg-brandRed hover:opacity-95 text-white font-semibold cursor-pointer">❌ No realizado</button>
+                  </div>`
             }
           </div>
         `;
@@ -552,16 +563,20 @@
             ? `<span class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-brandGreen font-semibold">✅ Dinero confirmado</span>`
             : `<button type="button" onclick="openVoucher('${vPath || ''}')" class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-brandGreen font-semibold cursor-pointer">📄 Ver Voucher</button>`)
         : op.status === 'rechazado'
-          ? `<span class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-brandRed font-semibold">❌ No llegó el dinero</span>`
+          ? `<span class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-brandRed font-semibold">${isRetiro ? '❌ No llegó el dinero' : '❌ No realizado'}</span>`
           : `<span class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 font-semibold">${isRetiro ? '⏳ En revisión' : '⏳ En cola de Keyla'}</span>`;
       const subtitle = isRetiro
         ? `Retiro · ${money(op.amount)} (Com. ${money(op.commission_amount)})`
         : `${op.account_number} · ${money(op.amount)} (Com. ${money(op.commission_amount)})`;
+      const rejectNoteHtml = (op.status === 'rechazado' && !isRetiro && op.notes)
+        ? `<div class="text-brandRed font-medium mt-0.5">Motivo: ${escapeHtml(op.notes)}</div>`
+        : '';
       return `
         <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div>
             <div class="font-bold text-slate-900">#${op.id} · ${op.dest_bank}${isRetiro ? ' — Retiro' : ' — ' + op.recipient_name}</div>
             <div class="text-slate-500 font-mono">${subtitle}</div>
+            ${rejectNoteHtml}
           </div>
           <div>${statusEl}</div>
         </div>
@@ -678,23 +693,70 @@
     renderAll();
   };
 
-  window.rejectOp = async function (id) {
+  const rejectOpModal = document.getElementById('rejectOpModal');
+  const rejectOpSubtitle = document.getElementById('rejectOpSubtitle');
+  const rejectReasonPreset = document.getElementById('rejectReasonPreset');
+  const rejectReasonCustom = document.getElementById('rejectReasonCustom');
+  const confirmRejectOpBtn = document.getElementById('confirmRejectOpBtn');
+  const cancelRejectOpBtn = document.getElementById('cancelRejectOpBtn');
+  const closeRejectOpBtn = document.getElementById('closeRejectOpBtn');
+  let pendingRejectOpId = null;
+
+  function closeRejectModal() {
+    pendingRejectOpId = null;
+    if (rejectOpModal) rejectOpModal.classList.add('hidden');
+  }
+
+  window.openRejectOpModal = function (id) {
+    pendingRejectOpId = id;
+    if (rejectOpSubtitle) rejectOpSubtitle.textContent = `Pedido #${id} · Se notificará al agente de inmediato`;
+    if (rejectReasonPreset) rejectReasonPreset.value = 'Los datos enviados no coinciden';
+    if (rejectReasonCustom) {
+      rejectReasonCustom.value = '';
+      rejectReasonCustom.classList.add('hidden');
+    }
+    if (rejectOpModal) rejectOpModal.classList.remove('hidden');
+  };
+
+  if (rejectReasonPreset && rejectReasonCustom) {
+    rejectReasonPreset.addEventListener('change', () => {
+      const isCustom = rejectReasonPreset.value === 'otro';
+      rejectReasonCustom.classList.toggle('hidden', !isCustom);
+      if (isCustom) rejectReasonCustom.focus();
+    });
+  }
+  if (cancelRejectOpBtn) cancelRejectOpBtn.addEventListener('click', closeRejectModal);
+  if (closeRejectOpBtn) closeRejectOpBtn.addEventListener('click', closeRejectModal);
+  if (confirmRejectOpBtn) {
+    confirmRejectOpBtn.addEventListener('click', async () => {
+      if (!pendingRejectOpId) return;
+      const opId = pendingRejectOpId;
+      let reason = rejectReasonPreset ? rejectReasonPreset.value : 'Los datos enviados no coinciden';
+      if (reason === 'otro') {
+        reason = (rejectReasonCustom?.value || '').trim() || 'Los datos enviados no coinciden';
+      }
+      closeRejectModal();
+      await window.rejectOp(opId, reason);
+    });
+  }
+
+  window.rejectOp = async function (id, reason = 'Los datos enviados no coinciden') {
     if (state.isLive) {
-      const { error } = await sb.rpc('reject_operation', { p_operation_id: id, p_reason: 'No llegó el dinero' });
+      const { error } = await sb.rpc('reject_operation', { p_operation_id: id, p_reason: reason });
       if (error) {
         if (error.message && error.message.includes('reject_operation')) {
-          return showToast('Ejecuta supabase/migration_retiros.sql en Supabase SQL Editor para activar el rechazo.');
+          return showToast('Ejecuta supabase/migration_v1_4.sql en Supabase SQL Editor para activar el rechazo.');
         }
         return showToast('Error: ' + error.message);
       }
-      showToast(`❌ Operación #${id} marcada: No llegó el dinero.`);
+      showToast(`❌ Operación #${id} marcada: ${reason}`);
       return loadLiveData();
     }
     const op = state.operations.find(o => o.id === id);
     if (!op || op.status === 'completado' || op.status === 'rechazado') return;
     op.status = 'rechazado';
-    op.notes = 'No llegó el dinero';
-    showToast(`❌ Retiro #${id} marcado: No llegó el dinero.`);
+    op.notes = reason;
+    showToast(`❌ Operación #${id} marcada: ${reason}`);
     renderAll();
   };
 
