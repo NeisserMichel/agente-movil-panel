@@ -164,6 +164,21 @@
     </div>
   </div>
 
+  <!-- Modal de Éxito: Pedido Enviado (Agentes) -->
+  <div id="orderSentModal" class="hidden fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xl text-center">
+      <div class="bg-brandGreen px-5 py-4 text-white">
+        <div class="text-3xl leading-none mb-1.5">✅</div>
+        <h3 class="text-base font-bold">¡Pedido enviado!</h3>
+        <p class="text-xs text-white/90 mt-0.5">Tu solicitud ya está en la cola de atención.</p>
+      </div>
+      <div class="p-5 space-y-4 text-xs">
+        <div id="orderSentDetails" class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-slate-700 font-medium"></div>
+        <button id="closeOrderSentBtn" type="button" class="w-full py-2.5 rounded-xl bg-brandGreen hover:opacity-95 text-white font-bold cursor-pointer transition shadow-sm">Entendido</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ========================================================= -->
   <!-- PANTALLA DE LOGIN / REGISTRO                              -->
   <!-- ========================================================= -->

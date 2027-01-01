@@ -634,7 +634,25 @@
   const confirmOrderSummary = document.getElementById('confirmOrderSummary');
   const confirmOrderSendBtn = document.getElementById('confirmOrderSendBtn');
   const confirmOrderCancelBtn = document.getElementById('confirmOrderCancelBtn');
+  const orderSentModal = document.getElementById('orderSentModal');
+  const orderSentDetails = document.getElementById('orderSentDetails');
+  const closeOrderSentBtn = document.getElementById('closeOrderSentBtn');
   let pendingOrderPayload = null;
+
+  if (closeOrderSentBtn && orderSentModal) {
+    closeOrderSentBtn.addEventListener('click', () => orderSentModal.classList.add('hidden'));
+  }
+
+  function showOrderSentAlert(payload) {
+    if (orderSentDetails) {
+      orderSentDetails.innerHTML = `
+        <div class="font-bold text-slate-900">${escapeHtml(payload.p_dest_bank)} · ${escapeHtml(money(payload.p_amount))}</div>
+        <div class="text-slate-600 mt-0.5">${escapeHtml(payload.p_recipient_name)}</div>
+        <div class="font-mono text-slate-500 mt-0.5 break-all">${escapeHtml(payload.p_account_number)}</div>
+      `;
+    }
+    if (orderSentModal) orderSentModal.classList.remove('hidden');
+  }
 
   function escapeHtml(str) {
     return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -646,7 +664,8 @@
       if (error) return showToast(error.message);
       newOpForm.reset();
       document.getElementById('f-comm').textContent = 'S/ 0.00';
-      showToast('Pedido enviado a la cola en vivo de Keyla.');
+      showToast('✅ Pedido enviado.');
+      showOrderSentAlert(payload);
       return loadLiveData();
     }
     const ag = getAgent(state.selectedAgentId);
@@ -668,7 +687,8 @@
     });
     newOpForm.reset();
     document.getElementById('f-comm').textContent = 'S/ 0.00';
-    showToast('Pedido enviado.');
+    showToast('✅ Pedido enviado.');
+    showOrderSentAlert(payload);
     renderAll();
   }
 
