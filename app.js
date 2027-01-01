@@ -340,29 +340,33 @@
       qEl.innerHTML = [...state.operations].reverse().map(op => {
         const ag = getAgent(op.agent_id);
         const isDone = op.status === 'completado';
+        const isService = op.op_type === 'pago_servicio';
         const badge = isDone
           ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-brandGreen font-semibold">✓ Completado</span>'
           : '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">⏳ Pendiente</span>';
+        const typeTag = isService
+          ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-blue-100 text-brandBlue font-semibold">Pago servicio</span>'
+          : '';
         return `
           <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2 text-xs">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="font-bold text-slate-900">#${op.id} · ${ag ? ag.business_name : op.agent_id} <span class="text-slate-500 font-normal">(${fmtTime(op.created_at)})</span></div>
+              <div class="font-bold text-slate-900">#${op.id} · ${ag ? ag.business_name : op.agent_id}${typeTag} <span class="text-slate-500 font-normal">(${fmtTime(op.created_at)})</span></div>
               ${badge}
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div class="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-1">
                 <div class="min-w-0">
-                  <div class="text-slate-500">${op.dest_bank} · Cuenta/CCI</div>
+                  <div class="text-slate-500">${op.dest_bank} · ${isService ? 'RUC / DNI depositante' : 'Cuenta/CCI'}</div>
                   <div class="font-mono font-bold text-slate-900 truncate">${op.account_number}</div>
                 </div>
-                <button type="button" onclick="copyText('${op.account_number}', 'Cuenta')" class="px-2 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:border-brandBlue hover:text-brandBlue cursor-pointer shrink-0 font-medium">Copiar</button>
+                <button type="button" onclick="copyText('${op.account_number}', '${isService ? 'RUC/DNI' : 'Cuenta'}')" class="px-2 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:border-brandBlue hover:text-brandBlue cursor-pointer shrink-0 font-medium">Copiar</button>
               </div>
               <div class="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-1">
                 <div class="min-w-0">
-                  <div class="text-slate-500">Titular</div>
+                  <div class="text-slate-500">${isService ? 'Empresa' : 'Titular'}</div>
                   <div class="font-bold text-slate-900 truncate">${op.recipient_name}</div>
                 </div>
-                <button type="button" onclick="copyText('${op.recipient_name}', 'Titular')" class="px-2 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:border-brandBlue hover:text-brandBlue cursor-pointer shrink-0 font-medium">Copiar</button>
+                <button type="button" onclick="copyText('${op.recipient_name}', '${isService ? 'Empresa' : 'Titular'}')" class="px-2 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:border-brandBlue hover:text-brandBlue cursor-pointer shrink-0 font-medium">Copiar</button>
               </div>
               <div class="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-1">
                 <div>
@@ -629,6 +633,39 @@
     document.getElementById('f-comm').textContent = money(val * (ag ? Number(ag.commission_rate) : 0.003));
   });
 
+  const fTypeSelect = document.getElementById('f-type');
+  const fBankLabel = document.getElementById('f-bank-label');
+  const fAccountWrap = document.getElementById('f-account-wrap');
+  const fAccountLabel = document.getElementById('f-account-label');
+  const fAccountInput = document.getElementById('f-account');
+  const fRecipientWrap = document.getElementById('f-recipient-wrap');
+  const fRecipientLabel = document.getElementById('f-recipient-label');
+  const fRecipientInput = document.getElementById('f-recipient');
+
+  function updateOpFormLabels() {
+    const isService = fTypeSelect && fTypeSelect.value === 'pago_servicio';
+    if (fBankLabel) fBankLabel.textContent = isService ? 'Banco para pagar' : 'Banco destino';
+    if (isService) {
+      if (fRecipientLabel) fRecipientLabel.textContent = 'Nombre completo de la empresa';
+      if (fRecipientInput) fRecipientInput.placeholder = 'Ej: HIDRANDINA S.A. / MOVISTAR';
+      if (fAccountLabel) fAccountLabel.textContent = 'RUC o DNI del depositante';
+      if (fAccountInput) fAccountInput.placeholder = 'Ej: 20123456789 o 45678912';
+      if (fRecipientWrap) { fRecipientWrap.classList.remove('order-2'); fRecipientWrap.classList.add('order-1'); }
+      if (fAccountWrap) { fAccountWrap.classList.remove('order-1'); fAccountWrap.classList.add('order-2'); }
+    } else {
+      if (fAccountLabel) fAccountLabel.textContent = 'N° de Cuenta o CCI';
+      if (fAccountInput) fAccountInput.placeholder = 'Ej: 191-23456789-0-12';
+      if (fRecipientLabel) fRecipientLabel.textContent = 'Titular de la cuenta';
+      if (fRecipientInput) fRecipientInput.placeholder = 'Ej: CARLOS MENDOZA SILVA';
+      if (fAccountWrap) { fAccountWrap.classList.remove('order-2'); fAccountWrap.classList.add('order-1'); }
+      if (fRecipientWrap) { fRecipientWrap.classList.remove('order-1'); fRecipientWrap.classList.add('order-2'); }
+    }
+  }
+  if (fTypeSelect) {
+    fTypeSelect.addEventListener('change', updateOpFormLabels);
+    updateOpFormLabels();
+  }
+
   const newOpForm = document.getElementById('newOpForm');
   const confirmOrderModal = document.getElementById('confirmOrderModal');
   const confirmOrderSummary = document.getElementById('confirmOrderSummary');
@@ -644,11 +681,12 @@
   }
 
   function showOrderSentAlert(payload) {
+    const isService = payload.p_op_type === 'pago_servicio';
     if (orderSentDetails) {
       orderSentDetails.innerHTML = `
         <div class="font-bold text-slate-900">${escapeHtml(payload.p_dest_bank)} · ${escapeHtml(money(payload.p_amount))}</div>
-        <div class="text-slate-600 mt-0.5">${escapeHtml(payload.p_recipient_name)}</div>
-        <div class="font-mono text-slate-500 mt-0.5 break-all">${escapeHtml(payload.p_account_number)}</div>
+        <div class="text-slate-600 mt-0.5">${isService ? 'Empresa: ' : ''}${escapeHtml(payload.p_recipient_name)}</div>
+        <div class="font-mono text-slate-500 mt-0.5 break-all">${isService ? 'RUC/DNI: ' : ''}${escapeHtml(payload.p_account_number)}</div>
       `;
     }
     if (orderSentModal) orderSentModal.classList.remove('hidden');
@@ -663,6 +701,7 @@
       const { error } = await sb.rpc('create_operation', payload);
       if (error) return showToast(error.message);
       newOpForm.reset();
+      updateOpFormLabels();
       document.getElementById('f-comm').textContent = 'S/ 0.00';
       showToast('✅ Pedido enviado.');
       showOrderSentAlert(payload);
@@ -686,6 +725,7 @@
       voucher_path: null,
     });
     newOpForm.reset();
+    updateOpFormLabels();
     document.getElementById('f-comm').textContent = 'S/ 0.00';
     showToast('✅ Pedido enviado.');
     showOrderSentAlert(payload);
@@ -707,17 +747,26 @@
       if (ag.today_used + payload.p_amount > ag.daily_limit) return showToast('Excede tu tope diario disponible.');
     }
     pendingOrderPayload = payload;
+    const isService = payload.p_op_type === 'pago_servicio';
     const typeLabels = {
       deposito: 'Depósito / Transf.',
       retiro: 'Retiro (cliente transfiere)',
       pago_servicio: 'Pago de servicio',
     };
     const commText = document.getElementById('f-comm').textContent || 'S/ 0.00';
+    const detailRows = isService
+      ? `
+        <div class="flex justify-between gap-2"><span class="text-slate-500">Empresa:</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(payload.p_recipient_name)}</span></div>
+        <div class="flex justify-between gap-2"><span class="text-slate-500">RUC / DNI depositante:</span><span class="font-mono font-bold text-slate-900 text-right break-all">${escapeHtml(payload.p_account_number)}</span></div>
+      `
+      : `
+        <div class="flex justify-between gap-2"><span class="text-slate-500">Cuenta / CCI:</span><span class="font-mono font-bold text-slate-900 text-right break-all">${escapeHtml(payload.p_account_number)}</span></div>
+        <div class="flex justify-between gap-2"><span class="text-slate-500">Titular:</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(payload.p_recipient_name)}</span></div>
+      `;
     confirmOrderSummary.innerHTML = `
       <div class="flex justify-between gap-2"><span class="text-slate-500">Tipo:</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(typeLabels[payload.p_op_type] || payload.p_op_type)}</span></div>
-      <div class="flex justify-between gap-2"><span class="text-slate-500">Banco:</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(payload.p_dest_bank)}</span></div>
-      <div class="flex justify-between gap-2"><span class="text-slate-500">Cuenta / CCI:</span><span class="font-mono font-bold text-slate-900 text-right break-all">${escapeHtml(payload.p_account_number)}</span></div>
-      <div class="flex justify-between gap-2"><span class="text-slate-500">Titular:</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(payload.p_recipient_name)}</span></div>
+      <div class="flex justify-between gap-2"><span class="text-slate-500">${isService ? 'Banco para pagar:' : 'Banco:'}</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(payload.p_dest_bank)}</span></div>
+      ${detailRows}
       <div class="flex justify-between gap-2 pt-1.5 border-t border-slate-200"><span class="text-slate-600 font-semibold">Monto:</span><span class="font-mono font-bold text-brandBlue text-sm">${escapeHtml(money(payload.p_amount))}</span></div>
       <div class="flex justify-between gap-2"><span class="text-slate-500">Comisión:</span><span class="font-mono font-semibold text-brandGreen">${escapeHtml(commText)}</span></div>
     `;
