@@ -740,8 +740,10 @@
 
   const fTypeSelect = document.getElementById('f-type');
   const fBankSelect = document.getElementById('f-bank');
+  const fBankWalletOpt = document.getElementById('f-bank-wallet-opt');
   const fBankOtherOpt = document.getElementById('f-bank-other-opt');
   const fBankOtherWrap = document.getElementById('f-bank-other-wrap');
+  const fBankOtherLabel = document.getElementById('f-bank-other-label');
   const fBankOtherInput = document.getElementById('f-bank-other');
   const fBankLabel = document.getElementById('f-bank-label');
   const fAccountWrap = document.getElementById('f-account-wrap');
@@ -759,14 +761,37 @@
       fBankOtherOpt.hidden = !isDeposito;
       fBankOtherOpt.disabled = !isDeposito;
     }
-    if (!isDeposito && fBankSelect && fBankSelect.value === 'Otros') {
+    if (fBankWalletOpt) {
+      fBankWalletOpt.hidden = !isDeposito;
+      fBankWalletOpt.disabled = !isDeposito;
+    }
+    if (!isDeposito && fBankSelect && (fBankSelect.value === 'Otros' || fBankSelect.value === 'Otras billeteras')) {
       fBankSelect.value = 'BCP';
     }
-    const showOther = isDeposito && fBankSelect && fBankSelect.value === 'Otros';
-    if (fBankOtherWrap) fBankOtherWrap.classList.toggle('hidden', !showOther);
+    const bankVal = fBankSelect ? fBankSelect.value : 'BCP';
+    const isOtherBank = isDeposito && bankVal === 'Otros';
+    const isOtherWallet = isDeposito && bankVal === 'Otras billeteras';
+    const showCustom = isOtherBank || isOtherWallet;
+
+    if (fBankOtherWrap) fBankOtherWrap.classList.toggle('hidden', !showCustom);
+    if (fBankOtherLabel) {
+      fBankOtherLabel.textContent = isOtherWallet
+        ? '¿Qué billetera digital necesitas?'
+        : '¿Qué banco o caja necesitas?';
+    }
     if (fBankOtherInput) {
-      fBankOtherInput.required = showOther;
-      if (!showOther) fBankOtherInput.value = '';
+      fBankOtherInput.required = showCustom;
+      fBankOtherInput.placeholder = isOtherWallet
+        ? 'Ej: Agora, IzipayYA, Bim, Tunki, Lukita'
+        : 'Ej: Caja Piura, Caja Arequipa, Banco Pichincha';
+      if (!showCustom) fBankOtherInput.value = '';
+    }
+
+    if (isDeposito) {
+      const isWallet = bankVal === 'Yape' || bankVal === 'Plin' || isOtherWallet;
+      if (fAccountLabel) fAccountLabel.textContent = isWallet ? 'N° de celular' : 'N° de Cuenta o CCI';
+      if (fAccountInput) fAccountInput.placeholder = isWallet ? 'Ej: 987 654 321' : 'Ej: 191-23456789-0-12';
+      if (fRecipientLabel) fRecipientLabel.textContent = isWallet ? 'Nombre del destinatario' : 'Titular de la cuenta';
     }
   }
 
@@ -778,10 +803,8 @@
     if (fBankLabel) {
       fBankLabel.textContent = isRetiro
         ? 'Banco o entidad de destino'
-        : (isService ? 'Banco para pagar' : 'Banco destino');
+        : (isService ? 'Banco para pagar' : 'Banco o billetera destino');
     }
-
-    updateOtherBankField();
 
     if (isRetiro) {
       if (fAccountWrap) fAccountWrap.classList.add('hidden');
@@ -817,6 +840,8 @@
         if (fRecipientWrap) { fRecipientWrap.classList.remove('order-1'); fRecipientWrap.classList.add('order-2'); }
       }
     }
+
+    updateOtherBankField();
   }
   if (fTypeSelect) {
     fTypeSelect.addEventListener('change', updateOpFormLabels);
@@ -880,7 +905,7 @@
       const { error } = await sb.rpc('create_operation', rpcPayload);
       if (error) {
         if (error.message && error.message.includes('operations_dest_bank_check')) {
-          return showToast('Ejecuta supabase/migration_retiros.sql en Supabase SQL Editor para permitir otros bancos o cajas.');
+          return showToast('Ejecuta supabase/migration_retiros.sql en Supabase SQL Editor para permitir Yape, Plin, billeteras u otros bancos.');
         }
         return showToast(error.message);
       }
@@ -928,11 +953,14 @@
     }
 
     const rawBank = document.getElementById('f-bank').value;
+    const isCustomEntry = rawBank === 'Otros' || rawBank === 'Otras billeteras';
     const customBank = fBankOtherInput ? fBankOtherInput.value.trim().toUpperCase() : '';
-    if (rawBank === 'Otros' && !customBank) {
-      return showToast('Escribe el nombre del banco o caja que necesitas.');
+    if (isCustomEntry && !customBank) {
+      return showToast(rawBank === 'Otras billeteras'
+        ? 'Escribe el nombre de la billetera digital que necesitas.'
+        : 'Escribe el nombre del banco o caja que necesitas.');
     }
-    const resolvedBank = rawBank === 'Otros' ? customBank : rawBank;
+    const resolvedBank = isCustomEntry ? customBank : rawBank;
 
     const payload = {
       p_op_type: opType,
