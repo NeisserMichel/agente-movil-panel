@@ -228,10 +228,12 @@ begin
 
   insert into public.operations (
     agent_id, op_type, dest_bank, account_number, recipient_name,
-    amount, commission_rate, commission_amount, total_to_settle, notes
+    amount, commission_rate, commission_amount, total_to_settle, voucher_path, notes
   ) values (
     v_agent.id, p_op_type, p_dest_bank, trim(p_account_number), upper(trim(p_recipient_name)),
-    p_amount, v_agent.commission_rate, v_comm, v_settle, p_notes
+    p_amount, v_agent.commission_rate, v_comm, v_settle,
+    case when p_notes like 'VOUCHER:%' then substring(p_notes from 9) else null end,
+    p_notes
   ) returning * into v_op;
 
   return v_op;
@@ -269,6 +271,36 @@ begin
   else
     update public.agents set today_used = greatest(0, today_used + v_op.total_to_settle), updated_at = now() where id = v_op.agent_id;
   end if;
+
+  return v_op;
+end;
+$$;
+
+-- 2b. Rechazar operación / No llegó el dinero (Keyla / Neisser)
+create or replace function public.reject_operation(
+  p_operation_id bigint,
+  p_reason text default 'No llegó el dinero'
+) returns public.operations
+language plpgsql security definer as $$
+declare
+  v_op public.operations;
+begin
+  if public.current_role() not in ('admin', 'operator') then
+    raise exception 'SOLO_OPERADOR_O_ADMIN';
+  end if;
+
+  select * into v_op from public.operations where id = p_operation_id for update;
+  if not found or v_op.status not in ('pendiente', 'en_proceso') then
+    raise exception 'OPERACION_NO_DISPONIBLE';
+  end if;
+
+  update public.operations
+  set status = 'rechazado',
+      notes = coalesce(p_reason, notes),
+      processed_by = auth.uid(),
+      completed_at = now()
+  where id = p_operation_id
+  returning * into v_op;
 
   return v_op;
 end;
@@ -467,6 +499,7 @@ $$;
 grant execute on function
   public.create_operation,
   public.complete_operation,
+  public.reject_operation,
   public.report_settlement,
   public.confirm_agent_deposit,
   public.apply_noon_penalty,

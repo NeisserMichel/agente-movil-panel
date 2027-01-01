@@ -287,6 +287,15 @@
     });
   }
 
+  function getOpVoucherPath(op) {
+    if (!op) return null;
+    if (op.voucher_path) return op.voucher_path;
+    if (typeof op.notes === 'string' && op.notes.startsWith('VOUCHER:')) {
+      return op.notes.slice(8);
+    }
+    return null;
+  }
+
   function subscribeRealtime() {
     if (!state.isLive) return;
     sb.channel('mesa-b2b-live')
@@ -296,9 +305,12 @@
           const op = payload.new || {};
           const ag = getAgent(op.agent_id);
           const agName = ag ? ag.business_name : 'Agente';
+          const isRetiro = op.op_type === 'retiro';
           sendOrderAlert(
-            `🔔 Nuevo depósito de ${agName}`,
-            `${op.dest_bank || ''} · ${money(op.amount)} — ${op.recipient_name || ''}`
+            isRetiro ? `💵 Nuevo retiro por revisar de ${agName}` : `🔔 Nuevo depósito de ${agName}`,
+            isRetiro
+              ? `${op.dest_bank || ''} · ${money(op.amount)} — Revisar voucher y llegada de dinero`
+              : `${op.dest_bank || ''} · ${money(op.amount)} — ${op.recipient_name || ''}`
           );
         }
         loadLiveData();
@@ -306,14 +318,24 @@
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'operations' }, payload => {
         const op = payload.new || {};
         const prev = payload.old || {};
-        if (op.status === 'completado' && prev.status !== 'completado') {
-          const isAgentOwner = state.profile?.role === 'agent' && state.selectedAgentId === op.agent_id;
-          if (isAgentOwner) {
+        const isAgentOwner = state.profile?.role === 'agent' && state.selectedAgentId === op.agent_id;
+        if (isAgentOwner && op.status === 'completado' && prev.status !== 'completado') {
+          if (op.op_type === 'retiro') {
+            sendOrderAlert(
+              '✅ Retiro confirmado — AgenteMóvil',
+              `#${op.id} · ${op.dest_bank || ''} ${money(op.amount)} — Confirmado: el dinero llegó correctamente.`
+            );
+          } else {
             sendOrderAlert(
               '✅ Operación completada — AgenteMóvil',
               `#${op.id} · ${op.dest_bank || ''} ${money(op.amount)} (${op.recipient_name || ''}). Voucher listo.`
             );
           }
+        } else if (isAgentOwner && op.status === 'rechazado' && prev.status !== 'rechazado') {
+          sendOrderAlert(
+            '❌ Retiro no confirmado — AgenteMóvil',
+            `#${op.id} · ${op.dest_bank || ''} ${money(op.amount)} — No llegó el dinero a la cuenta.`
+          );
         }
         loadLiveData();
       })
@@ -340,13 +362,59 @@
       qEl.innerHTML = [...state.operations].reverse().map(op => {
         const ag = getAgent(op.agent_id);
         const isDone = op.status === 'completado';
+        const isRejected = op.status === 'rechazado';
         const isService = op.op_type === 'pago_servicio';
+        const isRetiro = op.op_type === 'retiro';
+        const vPath = getOpVoucherPath(op);
         const badge = isDone
-          ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-brandGreen font-semibold">✓ Completado</span>'
-          : '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">⏳ Pendiente</span>';
+          ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-brandGreen font-semibold">${isRetiro ? '✓ Dinero confirmado' : '✓ Completado'}</span>`
+          : isRejected
+            ? '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-brandRed font-semibold">✕ No llegó el dinero</span>'
+            : '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">⏳ Pendiente</span>';
         const typeTag = isService
           ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-blue-100 text-brandBlue font-semibold">Pago servicio</span>'
-          : '';
+          : isRetiro
+            ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 font-semibold">💵 Retiro</span>'
+            : '';
+
+        if (isRetiro) {
+          return `
+            <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="font-bold text-slate-900">#${op.id} · ${ag ? ag.business_name : op.agent_id}${typeTag} <span class="text-slate-500 font-normal">(${fmtTime(op.created_at)})</span></div>
+                ${badge}
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div class="p-2 rounded-lg bg-white border border-slate-200">
+                  <div class="text-slate-500">Banco / entidad destino</div>
+                  <div class="font-bold text-slate-900 truncate">${op.dest_bank}</div>
+                </div>
+                <div class="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-1">
+                  <div>
+                    <div class="text-slate-500">Monto · Com. ${(Number(op.commission_rate)*100).toFixed(2)}%</div>
+                    <div class="font-mono font-bold text-slate-900">${money(op.amount)} <span class="text-brandGreen font-semibold">(+${money(op.commission_amount)})</span></div>
+                  </div>
+                  <button type="button" onclick="copyText('${Number(op.amount).toFixed(2)}', 'Monto')" class="px-2 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:border-brandBlue hover:text-brandBlue cursor-pointer shrink-0 font-medium">Copiar</button>
+                </div>
+                <div class="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-1">
+                  <div class="min-w-0">
+                    <div class="text-slate-500">Voucher enviado</div>
+                    <div class="font-mono text-slate-800 truncate">${vPath ? 'Adjunto' : 'Sin archivo'}</div>
+                  </div>
+                  ${vPath ? `<button type="button" onclick="openVoucher('${vPath}')" class="px-2.5 py-1 rounded bg-blue-50 border border-brandBlue text-brandBlue hover:bg-blue-100 cursor-pointer shrink-0 font-semibold">📄 Ver</button>` : ''}
+                </div>
+              </div>
+              ${isDone || isRejected
+                ? `<div class="flex items-center justify-between text-slate-500"><span>${isRejected ? 'Estado: No llegó el dinero a la cuenta.' : 'Estado: Llegada de dinero confirmada.'}</span>${vPath ? `<button type="button" onclick="openVoucher('${vPath}')" class="text-brandBlue font-semibold hover:underline cursor-pointer">Ver voucher</button>` : ''}</div>`
+                : `<div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <button type="button" onclick="completeOp(${op.id}, '${vPath || ''}')" class="px-3 py-1.5 rounded-lg bg-brandGreen hover:opacity-95 text-white font-semibold cursor-pointer">✅ Sí llegó el dinero</button>
+                    <button type="button" onclick="rejectOp(${op.id})" class="px-3 py-1.5 rounded-lg bg-brandRed hover:opacity-95 text-white font-semibold cursor-pointer">❌ No llegó el dinero</button>
+                  </div>`
+              }
+            </div>
+          `;
+        }
+
         return `
           <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2 text-xs">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -377,7 +445,7 @@
               </div>
             </div>
             ${isDone
-              ? `<div class="flex items-center justify-between text-slate-500"><span>Voucher: <span class="font-mono text-slate-800">${op.voucher_path || 'Sin archivo'}</span></span>${op.voucher_path && state.isLive ? `<button type="button" onclick="openVoucher('${op.voucher_path}')" class="text-brandBlue font-semibold hover:underline cursor-pointer">Ver voucher</button>` : ''}</div>`
+              ? `<div class="flex items-center justify-between text-slate-500"><span>Voucher: <span class="font-mono text-slate-800">${vPath || 'Sin archivo'}</span></span>${vPath && state.isLive ? `<button type="button" onclick="openVoucher('${vPath}')" class="text-brandBlue font-semibold hover:underline cursor-pointer">Ver voucher</button>` : ''}</div>`
               : `<div class="flex flex-wrap items-center justify-end gap-2 pt-1">
                   <button type="button" onclick="pickVoucherAndComplete(${op.id})" class="px-3 py-1.5 rounded-lg bg-brandGreen hover:opacity-95 text-white font-semibold cursor-pointer">📎 Subir voucher y Completar</button>
                   <button type="button" onclick="completeOp(${op.id}, null)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer font-medium">Completar sin foto</button>
@@ -442,19 +510,29 @@
     document.getElementById('ag-kpi-tier').textContent = `Escalera Nivel ${ag.credit_tier} (Tope ${money(ag.daily_limit)}/día)`;
 
     const myOps = state.operations.filter(o => o.agent_id === ag.id).reverse();
-    document.getElementById('ag-history').innerHTML = myOps.length ? myOps.map(op => `
-      <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div>
-          <div class="font-bold text-slate-900">#${op.id} · ${op.dest_bank} — ${op.recipient_name}</div>
-          <div class="text-slate-500 font-mono">${op.account_number} · ${money(op.amount)} (Com. ${money(op.commission_amount)})</div>
+    document.getElementById('ag-history').innerHTML = myOps.length ? myOps.map(op => {
+      const isRetiro = op.op_type === 'retiro';
+      const vPath = getOpVoucherPath(op);
+      const statusEl = op.status === 'completado'
+        ? (isRetiro
+            ? `<span class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-brandGreen font-semibold">✅ Dinero confirmado</span>`
+            : `<button type="button" onclick="openVoucher('${vPath || ''}')" class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-brandGreen font-semibold cursor-pointer">📄 Ver Voucher</button>`)
+        : op.status === 'rechazado'
+          ? `<span class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-brandRed font-semibold">❌ No llegó el dinero</span>`
+          : `<span class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 font-semibold">${isRetiro ? '⏳ En revisión' : '⏳ En cola de Keyla'}</span>`;
+      const subtitle = isRetiro
+        ? `Retiro · ${money(op.amount)} (Com. ${money(op.commission_amount)})`
+        : `${op.account_number} · ${money(op.amount)} (Com. ${money(op.commission_amount)})`;
+      return `
+        <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div>
+            <div class="font-bold text-slate-900">#${op.id} · ${op.dest_bank}${isRetiro ? ' — Retiro' : ' — ' + op.recipient_name}</div>
+            <div class="text-slate-500 font-mono">${subtitle}</div>
+          </div>
+          <div>${statusEl}</div>
         </div>
-        <div>
-          ${op.status === 'completado'
-            ? `<button type="button" onclick="openVoucher('${op.voucher_path || ''}')" class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-brandGreen font-semibold cursor-pointer">📄 Ver Voucher</button>`
-            : `<span class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 font-semibold">⏳ En cola de Keyla</span>`}
-        </div>
-      </div>
-    `).join('') : '<div class="text-xs text-slate-500 py-4 text-center">Sin pedidos enviados aún.</div>';
+      `;
+    }).join('') : '<div class="text-xs text-slate-500 py-4 text-center">Sin pedidos enviados aún.</div>';
   }
 
   function renderAdmin() {
@@ -539,18 +617,45 @@
 
   window.completeOp = async function (id, voucherPath) {
     if (state.isLive) {
-      const { error } = await sb.rpc('complete_operation', { p_operation_id: id, p_voucher_path: voucherPath });
+      const { error } = await sb.rpc('complete_operation', { p_operation_id: id, p_voucher_path: voucherPath || null });
       if (error) return showToast('Error: ' + error.message);
-      showToast(`Operación #${id} completada y guardada en Supabase.`);
+      showToast(`✅ Operación #${id} confirmada y guardada.`);
       return loadLiveData();
     }
     const op = state.operations.find(o => o.id === id);
-    if (!op || op.status === 'completado') return;
+    if (!op || op.status === 'completado' || op.status === 'rechazado') return;
     op.status = 'completado';
-    op.voucher_path = voucherPath || ('VCH-' + Math.floor(10000 + Math.random() * 89999) + '.jpg');
+    if (voucherPath) op.voucher_path = voucherPath;
+    else if (!op.voucher_path) op.voucher_path = 'VCH-' + Math.floor(10000 + Math.random() * 89999) + '.jpg';
     const ag = getAgent(op.agent_id);
-    if (ag) ag.today_used += Number(op.amount) + Number(op.commission_amount);
-    showToast(`Operación #${id} completada.`);
+    if (ag) {
+      if (op.op_type === 'retiro') {
+        ag.today_used = Math.max(0, Number(ag.today_used) - (Number(op.amount) - Number(op.commission_amount)));
+      } else {
+        ag.today_used += Number(op.amount) + Number(op.commission_amount);
+      }
+    }
+    showToast(op.op_type === 'retiro' ? `✅ Retiro #${id} confirmado: el dinero llegó.` : `Operación #${id} completada.`);
+    renderAll();
+  };
+
+  window.rejectOp = async function (id) {
+    if (state.isLive) {
+      const { error } = await sb.rpc('reject_operation', { p_operation_id: id, p_reason: 'No llegó el dinero' });
+      if (error) {
+        if (error.message && error.message.includes('reject_operation')) {
+          return showToast('Ejecuta supabase/migration_retiros.sql en Supabase SQL Editor para activar el rechazo.');
+        }
+        return showToast('Error: ' + error.message);
+      }
+      showToast(`❌ Operación #${id} marcada: No llegó el dinero.`);
+      return loadLiveData();
+    }
+    const op = state.operations.find(o => o.id === id);
+    if (!op || op.status === 'completado' || op.status === 'rechazado') return;
+    op.status = 'rechazado';
+    op.notes = 'No llegó el dinero';
+    showToast(`❌ Retiro #${id} marcado: No llegó el dinero.`);
     renderAll();
   };
 
@@ -641,24 +746,53 @@
   const fRecipientWrap = document.getElementById('f-recipient-wrap');
   const fRecipientLabel = document.getElementById('f-recipient-label');
   const fRecipientInput = document.getElementById('f-recipient');
+  const fRetiroVoucherWrap = document.getElementById('f-retiro-voucher-wrap');
+  const fRetiroVoucherInput = document.getElementById('f-retiro-voucher');
 
   function updateOpFormLabels() {
-    const isService = fTypeSelect && fTypeSelect.value === 'pago_servicio';
-    if (fBankLabel) fBankLabel.textContent = isService ? 'Banco para pagar' : 'Banco destino';
-    if (isService) {
-      if (fRecipientLabel) fRecipientLabel.textContent = 'Nombre completo de la empresa';
-      if (fRecipientInput) fRecipientInput.placeholder = 'Ej: HIDRANDINA S.A. / MOVISTAR';
-      if (fAccountLabel) fAccountLabel.textContent = 'RUC o DNI del depositante';
-      if (fAccountInput) fAccountInput.placeholder = 'Ej: 20123456789 o 45678912';
-      if (fRecipientWrap) { fRecipientWrap.classList.remove('order-2'); fRecipientWrap.classList.add('order-1'); }
-      if (fAccountWrap) { fAccountWrap.classList.remove('order-1'); fAccountWrap.classList.add('order-2'); }
+    const val = fTypeSelect ? fTypeSelect.value : 'deposito';
+    const isService = val === 'pago_servicio';
+    const isRetiro = val === 'retiro';
+
+    if (fBankLabel) {
+      fBankLabel.textContent = isRetiro
+        ? 'Banco o entidad de destino'
+        : (isService ? 'Banco para pagar' : 'Banco destino');
+    }
+
+    if (isRetiro) {
+      if (fAccountWrap) fAccountWrap.classList.add('hidden');
+      if (fRecipientWrap) fRecipientWrap.classList.add('hidden');
+      if (fAccountInput) fAccountInput.required = false;
+      if (fRecipientInput) fRecipientInput.required = false;
+      if (fRetiroVoucherWrap) fRetiroVoucherWrap.classList.remove('hidden');
+      if (fRetiroVoucherInput) fRetiroVoucherInput.required = true;
     } else {
-      if (fAccountLabel) fAccountLabel.textContent = 'N° de Cuenta o CCI';
-      if (fAccountInput) fAccountInput.placeholder = 'Ej: 191-23456789-0-12';
-      if (fRecipientLabel) fRecipientLabel.textContent = 'Titular de la cuenta';
-      if (fRecipientInput) fRecipientInput.placeholder = 'Ej: CARLOS MENDOZA SILVA';
-      if (fAccountWrap) { fAccountWrap.classList.remove('order-2'); fAccountWrap.classList.add('order-1'); }
-      if (fRecipientWrap) { fRecipientWrap.classList.remove('order-1'); fRecipientWrap.classList.add('order-2'); }
+      if (fAccountWrap) fAccountWrap.classList.remove('hidden');
+      if (fRecipientWrap) fRecipientWrap.classList.remove('hidden');
+      if (fAccountInput) fAccountInput.required = true;
+      if (fRecipientInput) fRecipientInput.required = true;
+      if (fRetiroVoucherWrap) fRetiroVoucherWrap.classList.add('hidden');
+      if (fRetiroVoucherInput) {
+        fRetiroVoucherInput.required = false;
+        fRetiroVoucherInput.value = '';
+      }
+
+      if (isService) {
+        if (fRecipientLabel) fRecipientLabel.textContent = 'Nombre completo de la empresa';
+        if (fRecipientInput) fRecipientInput.placeholder = 'Ej: HIDRANDINA S.A. / MOVISTAR';
+        if (fAccountLabel) fAccountLabel.textContent = 'RUC o DNI del depositante';
+        if (fAccountInput) fAccountInput.placeholder = 'Ej: 20123456789 o 45678912';
+        if (fRecipientWrap) { fRecipientWrap.classList.remove('order-2'); fRecipientWrap.classList.add('order-1'); }
+        if (fAccountWrap) { fAccountWrap.classList.remove('order-1'); fAccountWrap.classList.add('order-2'); }
+      } else {
+        if (fAccountLabel) fAccountLabel.textContent = 'N° de Cuenta o CCI';
+        if (fAccountInput) fAccountInput.placeholder = 'Ej: 191-23456789-0-12';
+        if (fRecipientLabel) fRecipientLabel.textContent = 'Titular de la cuenta';
+        if (fRecipientInput) fRecipientInput.placeholder = 'Ej: CARLOS MENDOZA SILVA';
+        if (fAccountWrap) { fAccountWrap.classList.remove('order-2'); fAccountWrap.classList.add('order-1'); }
+        if (fRecipientWrap) { fRecipientWrap.classList.remove('order-1'); fRecipientWrap.classList.add('order-2'); }
+      }
     }
   }
   if (fTypeSelect) {
@@ -675,19 +809,29 @@
   const orderSentDetails = document.getElementById('orderSentDetails');
   const closeOrderSentBtn = document.getElementById('closeOrderSentBtn');
   let pendingOrderPayload = null;
+  let pendingRetiroFile = null;
 
   if (closeOrderSentBtn && orderSentModal) {
     closeOrderSentBtn.addEventListener('click', () => orderSentModal.classList.add('hidden'));
   }
 
-  function showOrderSentAlert(payload) {
+  function showOrderSentAlert(payload, voucherName) {
     const isService = payload.p_op_type === 'pago_servicio';
+    const isRetiro = payload.p_op_type === 'retiro';
     if (orderSentDetails) {
-      orderSentDetails.innerHTML = `
-        <div class="font-bold text-slate-900">${escapeHtml(payload.p_dest_bank)} · ${escapeHtml(money(payload.p_amount))}</div>
-        <div class="text-slate-600 mt-0.5">${isService ? 'Empresa: ' : ''}${escapeHtml(payload.p_recipient_name)}</div>
-        <div class="font-mono text-slate-500 mt-0.5 break-all">${isService ? 'RUC/DNI: ' : ''}${escapeHtml(payload.p_account_number)}</div>
-      `;
+      if (isRetiro) {
+        orderSentDetails.innerHTML = `
+          <div class="font-bold text-slate-900">Retiro · ${escapeHtml(payload.p_dest_bank)} · ${escapeHtml(money(payload.p_amount))}</div>
+          <div class="text-slate-600 mt-0.5">Voucher: ${escapeHtml(voucherName || 'Adjunto')}</div>
+          <div class="text-slate-500 mt-0.5">En revisión para confirmar llegada del dinero.</div>
+        `;
+      } else {
+        orderSentDetails.innerHTML = `
+          <div class="font-bold text-slate-900">${escapeHtml(payload.p_dest_bank)} · ${escapeHtml(money(payload.p_amount))}</div>
+          <div class="text-slate-600 mt-0.5">${isService ? 'Empresa: ' : ''}${escapeHtml(payload.p_recipient_name)}</div>
+          <div class="font-mono text-slate-500 mt-0.5 break-all">${isService ? 'RUC/DNI: ' : ''}${escapeHtml(payload.p_account_number)}</div>
+        `;
+      }
     }
     if (orderSentModal) orderSentModal.classList.remove('hidden');
   }
@@ -696,20 +840,29 @@
     return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   }
 
-  async function executeOrderSubmission(payload) {
+  async function executeOrderSubmission(payload, retiroFile) {
+    const isRetiro = payload.p_op_type === 'retiro';
     if (state.isLive) {
-      const { error } = await sb.rpc('create_operation', payload);
+      const rpcPayload = { ...payload };
+      if (isRetiro && retiroFile) {
+        const ext = (retiroFile.name.split('.').pop() || 'jpg').replace(/[^a-zA-Z0-9]/g, '');
+        const path = `retiro-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}.${ext || 'jpg'}`;
+        const { error: upErr } = await sb.storage.from('vouchers').upload(path, retiroFile, { upsert: true });
+        if (upErr) return showToast('Error subiendo voucher: ' + upErr.message);
+        rpcPayload.p_notes = 'VOUCHER:' + path;
+      }
+      const { error } = await sb.rpc('create_operation', rpcPayload);
       if (error) return showToast(error.message);
       newOpForm.reset();
       updateOpFormLabels();
       document.getElementById('f-comm').textContent = 'S/ 0.00';
       showToast('✅ Pedido enviado.');
-      showOrderSentAlert(payload);
+      showOrderSentAlert(payload, retiroFile?.name);
       return loadLiveData();
     }
     const ag = getAgent(state.selectedAgentId);
     if (ag.is_blocked) return showToast('Cuenta bloqueada.');
-    if (ag.today_used + payload.p_amount > ag.daily_limit) return showToast('Excede tu tope diario disponible.');
+    if (!isRetiro && ag.today_used + payload.p_amount > ag.daily_limit) return showToast('Excede tu tope diario disponible.');
     state.operations.push({
       id: state.nextOpId++,
       agent_id: ag.id,
@@ -722,50 +875,64 @@
       commission_amount: +(payload.p_amount * ag.commission_rate).toFixed(2),
       status: 'pendiente',
       created_at: new Date().toISOString(),
-      voucher_path: null,
+      voucher_path: isRetiro && retiroFile ? retiroFile.name : null,
     });
     newOpForm.reset();
     updateOpFormLabels();
     document.getElementById('f-comm').textContent = 'S/ 0.00';
     showToast('✅ Pedido enviado.');
-    showOrderSentAlert(payload);
+    showOrderSentAlert(payload, retiroFile?.name);
     renderAll();
   }
 
   newOpForm.addEventListener('submit', e => {
     e.preventDefault();
+    const opType = document.getElementById('f-type').value;
+    const isRetiro = opType === 'retiro';
+    const isService = opType === 'pago_servicio';
+    const retiroFile = isRetiro ? (fRetiroVoucherInput?.files?.[0] || null) : null;
+
+    if (isRetiro && !retiroFile) {
+      return showToast('Adjunta la foto o PDF del voucher para enviar el retiro.');
+    }
+
     const payload = {
-      p_op_type: document.getElementById('f-type').value,
+      p_op_type: opType,
       p_dest_bank: document.getElementById('f-bank').value,
-      p_account_number: document.getElementById('f-account').value.trim(),
-      p_recipient_name: document.getElementById('f-recipient').value.trim().toUpperCase(),
+      p_account_number: isRetiro ? 'RETIRO' : document.getElementById('f-account').value.trim(),
+      p_recipient_name: isRetiro ? 'RETIRO CON VOUCHER' : document.getElementById('f-recipient').value.trim().toUpperCase(),
       p_amount: parseFloat(document.getElementById('f-amount').value),
     };
     if (!state.isLive) {
       const ag = getAgent(state.selectedAgentId);
       if (ag.is_blocked) return showToast('Cuenta bloqueada.');
-      if (ag.today_used + payload.p_amount > ag.daily_limit) return showToast('Excede tu tope diario disponible.');
+      if (!isRetiro && ag.today_used + payload.p_amount > ag.daily_limit) return showToast('Excede tu tope diario disponible.');
     }
     pendingOrderPayload = payload;
-    const isService = payload.p_op_type === 'pago_servicio';
+    pendingRetiroFile = retiroFile;
     const typeLabels = {
       deposito: 'Depósito / Transf.',
       retiro: 'Retiro (cliente transfiere)',
       pago_servicio: 'Pago de servicio',
     };
     const commText = document.getElementById('f-comm').textContent || 'S/ 0.00';
-    const detailRows = isService
+    const detailRows = isRetiro
       ? `
-        <div class="flex justify-between gap-2"><span class="text-slate-500">Empresa:</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(payload.p_recipient_name)}</span></div>
-        <div class="flex justify-between gap-2"><span class="text-slate-500">RUC / DNI depositante:</span><span class="font-mono font-bold text-slate-900 text-right break-all">${escapeHtml(payload.p_account_number)}</span></div>
+        <div class="flex justify-between gap-2"><span class="text-slate-500">Voucher adjunto:</span><span class="font-semibold text-slate-900 text-right break-all">${escapeHtml(retiroFile.name)}</span></div>
       `
-      : `
-        <div class="flex justify-between gap-2"><span class="text-slate-500">Cuenta / CCI:</span><span class="font-mono font-bold text-slate-900 text-right break-all">${escapeHtml(payload.p_account_number)}</span></div>
-        <div class="flex justify-between gap-2"><span class="text-slate-500">Titular:</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(payload.p_recipient_name)}</span></div>
-      `;
+      : isService
+        ? `
+          <div class="flex justify-between gap-2"><span class="text-slate-500">Empresa:</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(payload.p_recipient_name)}</span></div>
+          <div class="flex justify-between gap-2"><span class="text-slate-500">RUC / DNI depositante:</span><span class="font-mono font-bold text-slate-900 text-right break-all">${escapeHtml(payload.p_account_number)}</span></div>
+        `
+        : `
+          <div class="flex justify-between gap-2"><span class="text-slate-500">Cuenta / CCI:</span><span class="font-mono font-bold text-slate-900 text-right break-all">${escapeHtml(payload.p_account_number)}</span></div>
+          <div class="flex justify-between gap-2"><span class="text-slate-500">Titular:</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(payload.p_recipient_name)}</span></div>
+        `;
+    const bankLabel = isRetiro ? 'Banco / entidad destino:' : (isService ? 'Banco para pagar:' : 'Banco:');
     confirmOrderSummary.innerHTML = `
       <div class="flex justify-between gap-2"><span class="text-slate-500">Tipo:</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(typeLabels[payload.p_op_type] || payload.p_op_type)}</span></div>
-      <div class="flex justify-between gap-2"><span class="text-slate-500">${isService ? 'Banco para pagar:' : 'Banco:'}</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(payload.p_dest_bank)}</span></div>
+      <div class="flex justify-between gap-2"><span class="text-slate-500">${bankLabel}</span><span class="font-semibold text-slate-900 text-right">${escapeHtml(payload.p_dest_bank)}</span></div>
       ${detailRows}
       <div class="flex justify-between gap-2 pt-1.5 border-t border-slate-200"><span class="text-slate-600 font-semibold">Monto:</span><span class="font-mono font-bold text-brandBlue text-sm">${escapeHtml(money(payload.p_amount))}</span></div>
       <div class="flex justify-between gap-2"><span class="text-slate-500">Comisión:</span><span class="font-mono font-semibold text-brandGreen">${escapeHtml(commText)}</span></div>
@@ -776,6 +943,7 @@
   if (confirmOrderCancelBtn && confirmOrderModal) {
     confirmOrderCancelBtn.addEventListener('click', () => {
       pendingOrderPayload = null;
+      pendingRetiroFile = null;
       confirmOrderModal.classList.add('hidden');
     });
   }
@@ -784,12 +952,14 @@
     confirmOrderSendBtn.addEventListener('click', async () => {
       if (!pendingOrderPayload) return;
       const payload = pendingOrderPayload;
+      const retiroFile = pendingRetiroFile;
       pendingOrderPayload = null;
+      pendingRetiroFile = null;
       confirmOrderSendBtn.disabled = true;
       confirmOrderSendBtn.textContent = 'Enviando...';
       try {
         confirmOrderModal.classList.add('hidden');
-        await executeOrderSubmission(payload);
+        await executeOrderSubmission(payload, retiroFile);
       } finally {
         confirmOrderSendBtn.disabled = false;
         confirmOrderSendBtn.textContent = '✅ Sí, enviar pedido';

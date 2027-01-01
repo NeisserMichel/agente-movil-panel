@@ -381,6 +381,7 @@
                   <option value="BBVA">BBVA</option>
                   <option value="Interbank">Interbank</option>
                   <option value="Scotiabank">Scotiabank</option>
+                  <option value="BN">Banco de la Nación (BN)</option>
                   <option value="Yape/Plin">Yape / Plin</option>
                 </select>
               </label>
@@ -398,6 +399,10 @@
             <label class="block">
               <span class="text-slate-600 font-medium">Monto (S/)</span>
               <input id="f-amount" type="number" step="0.01" min="1" max="10000" required placeholder="Ej: 850.00" class="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-slate-50 font-mono" />
+            </label>
+            <label id="f-retiro-voucher-wrap" class="hidden block">
+              <span class="text-slate-600 font-medium">Subir voucher de transferencia (foto o PDF)</span>
+              <input id="f-retiro-voucher" type="file" accept="image/*,.pdf" class="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-slate-50 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-brandBlue file:text-white file:font-semibold cursor-pointer" />
             </label>
             <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 flex justify-between">
               <span class="text-slate-600">Comisión Agente Móvil:</span>
