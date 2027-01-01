@@ -560,11 +560,20 @@
       const vPath = getOpVoucherPath(op);
       const statusEl = op.status === 'completado'
         ? (isRetiro
-            ? `<span class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-brandGreen font-semibold">✅ Dinero confirmado</span>`
-            : `<button type="button" onclick="openVoucher('${vPath || ''}')" class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-brandGreen font-semibold cursor-pointer">📄 Ver Voucher</button>`)
+            ? `<div class="flex items-center gap-1.5 flex-wrap justify-end">
+                <span class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-brandGreen font-semibold">✅ Dinero confirmado</span>
+                ${vPath ? `<button type="button" onclick="openVoucher('${vPath}', 'Voucher Retiro #${op.id}')" class="px-2 py-1 rounded-lg bg-blue-50 border border-brandBlue text-brandBlue font-semibold cursor-pointer">📄 Ver</button>` : ''}
+              </div>`
+            : `<button type="button" onclick="openVoucher('${vPath || ''}', 'Voucher #${op.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-brandGreen font-semibold cursor-pointer">📄 Ver Voucher</button>`)
         : op.status === 'rechazado'
-          ? `<span class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-brandRed font-semibold">${isRetiro ? '❌ No llegó el dinero' : '❌ No realizado'}</span>`
-          : `<span class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 font-semibold">${isRetiro ? '⏳ En revisión' : '⏳ En cola de Keyla'}</span>`;
+          ? `<div class="flex items-center gap-1.5 flex-wrap justify-end">
+              <span class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-brandRed font-semibold">${isRetiro ? '❌ No llegó el dinero' : '❌ No realizado'}</span>
+              ${isRetiro && vPath ? `<button type="button" onclick="openVoucher('${vPath}', 'Voucher Retiro #${op.id}')" class="px-2 py-1 rounded-lg bg-blue-50 border border-brandBlue text-brandBlue font-semibold cursor-pointer">📄 Ver</button>` : ''}
+            </div>`
+          : `<div class="flex items-center gap-1.5 flex-wrap justify-end">
+              <span class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 font-semibold">${isRetiro ? '⏳ En revisión' : '⏳ En cola de Keyla'}</span>
+              ${isRetiro && vPath ? `<button type="button" onclick="openVoucher('${vPath}', 'Voucher Retiro #${op.id}')" class="px-2 py-1 rounded-lg bg-blue-50 border border-brandBlue text-brandBlue font-semibold cursor-pointer">📄 Ver</button>` : ''}
+            </div>`;
       const subtitle = isRetiro
         ? `Retiro · ${money(op.amount)} (Com. ${money(op.commission_amount)})`
         : `${op.account_number} · ${money(op.amount)} (Com. ${money(op.commission_amount)})`;
@@ -760,12 +769,90 @@
     renderAll();
   };
 
-  window.openVoucher = async function (path) {
+  const voucherViewerModal = document.getElementById('voucherViewerModal');
+  const voucherViewerTitle = document.getElementById('voucherViewerTitle');
+  const voucherViewerBody = document.getElementById('voucherViewerBody');
+  const voucherViewerImg = document.getElementById('voucherViewerImg');
+  const voucherViewerPdfBox = document.getElementById('voucherViewerPdfBox');
+  const voucherViewerPdf = document.getElementById('voucherViewerPdf');
+  const voucherZoomBtn = document.getElementById('voucherZoomBtn');
+  const voucherExternalLink = document.getElementById('voucherExternalLink');
+  const closeVoucherViewerBtn = document.getElementById('closeVoucherViewerBtn');
+  let voucherZoomed = false;
+
+  function applyVoucherZoomState() {
+    if (!voucherViewerImg || !voucherViewerBody || !voucherZoomBtn) return;
+    if (voucherZoomed) {
+      voucherViewerBody.classList.remove('items-center', 'justify-center');
+      voucherViewerBody.classList.add('items-start', 'justify-start');
+      voucherViewerImg.className = 'w-full max-w-3xl h-auto mx-auto rounded-lg shadow-2xl cursor-zoom-out';
+      voucherZoomBtn.textContent = '📐 Ajustar completo';
+    } else {
+      voucherViewerBody.classList.remove('items-start', 'justify-start');
+      voucherViewerBody.classList.add('items-center', 'justify-center');
+      voucherViewerImg.className = 'max-w-full max-h-full w-auto h-auto object-contain rounded-lg shadow-2xl cursor-zoom-in';
+      voucherZoomBtn.textContent = '🔍 Ampliar';
+    }
+  }
+
+  function showVoucherInModal(url, title = 'Voucher completo', isPdf = false) {
+    if (!voucherViewerModal) {
+      window.open(url, '_blank');
+      return;
+    }
+    if (voucherViewerTitle) voucherViewerTitle.textContent = title;
+    if (voucherExternalLink) voucherExternalLink.href = url;
+    voucherZoomed = false;
+
+    if (isPdf) {
+      if (voucherViewerImg) voucherViewerImg.classList.add('hidden');
+      if (voucherZoomBtn) voucherZoomBtn.classList.add('hidden');
+      if (voucherViewerPdfBox) voucherViewerPdfBox.classList.remove('hidden');
+      if (voucherViewerPdf) voucherViewerPdf.src = url;
+    } else {
+      if (voucherViewerPdfBox) voucherViewerPdfBox.classList.add('hidden');
+      if (voucherViewerPdf) voucherViewerPdf.src = '';
+      if (voucherZoomBtn) voucherZoomBtn.classList.remove('hidden');
+      if (voucherViewerImg) {
+        voucherViewerImg.classList.remove('hidden');
+        voucherViewerImg.src = url;
+      }
+      applyVoucherZoomState();
+    }
+    voucherViewerModal.classList.remove('hidden');
+  }
+
+  if (closeVoucherViewerBtn && voucherViewerModal) {
+    closeVoucherViewerBtn.addEventListener('click', () => {
+      voucherViewerModal.classList.add('hidden');
+      if (voucherViewerImg) voucherViewerImg.src = '';
+      if (voucherViewerPdf) voucherViewerPdf.src = '';
+    });
+  }
+  if (voucherZoomBtn) {
+    voucherZoomBtn.addEventListener('click', () => {
+      voucherZoomed = !voucherZoomed;
+      applyVoucherZoomState();
+    });
+  }
+  if (voucherViewerImg) {
+    voucherViewerImg.addEventListener('click', () => {
+      voucherZoomed = !voucherZoomed;
+      applyVoucherZoomState();
+    });
+  }
+
+  window.openVoucher = async function (path, title = 'Voucher completo') {
     if (!path) return showToast('Esta operación se completó sin foto de voucher.');
+    const isPdf = /\.pdf(\?|$)/i.test(path);
+    if (path.startsWith('blob:') || path.startsWith('data:') || path.startsWith('http')) {
+      return showVoucherInModal(path, title, isPdf);
+    }
     if (!state.isLive) return showToast(`Voucher demo: ${path}`);
+    showToast('Cargando voucher...');
     const { data, error } = await sb.storage.from('vouchers').createSignedUrl(path, 3600);
     if (error) return showToast('No se pudo abrir el voucher: ' + error.message);
-    window.open(data.signedUrl, '_blank');
+    showVoucherInModal(data.signedUrl, title, isPdf);
   };
 
   window.approveDeposit = async function (agentId, amount) {
@@ -1348,11 +1435,7 @@
 
   window.openSupportImage = async function (path) {
     if (!path) return;
-    if (path.startsWith('blob:') || path.startsWith('data:') || path.startsWith('http')) {
-      window.open(path, '_blank');
-      return;
-    }
-    await window.openVoucher(path);
+    await window.openVoucher(path, 'Captura de Soporte');
   };
 
   function renderSupport() {

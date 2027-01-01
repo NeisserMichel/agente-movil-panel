@@ -213,6 +213,27 @@
     </div>
   </div>
 
+  <!-- Visor de Voucher / Imagen Completa (Sin recortes) -->
+  <div id="voucherViewerModal" class="hidden fixed inset-0 z-[60] bg-slate-950/95 flex flex-col">
+    <div class="px-4 py-3 bg-slate-900 border-b border-slate-700 flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="text-base">📄</span>
+        <h3 id="voucherViewerTitle" class="text-xs font-bold text-white truncate">Voucher completo</h3>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="voucherZoomBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold cursor-pointer">🔍 Ampliar</button>
+        <a id="voucherExternalLink" href="#" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg bg-brandBlue hover:opacity-95 text-white text-xs font-semibold">⬇ Abrir</a>
+        <button id="closeVoucherViewerBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-brandRed hover:opacity-95 text-white text-xs font-bold cursor-pointer">✕ Cerrar</button>
+      </div>
+    </div>
+    <div id="voucherViewerBody" class="flex-1 overflow-auto p-3 flex items-center justify-center">
+      <img id="voucherViewerImg" src="" alt="Voucher completo" class="max-w-full max-h-full w-auto h-auto object-contain rounded-lg shadow-2xl cursor-zoom-in" />
+      <div id="voucherViewerPdfBox" class="hidden w-full h-full flex flex-col items-center justify-center gap-3 text-white text-xs">
+        <iframe id="voucherViewerPdf" src="" class="w-full flex-1 rounded-lg bg-white border-0"></iframe>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal de Chat de Soporte (Agentes <-> Mesa / Gerencia) -->
   <div id="supportModal" class="hidden fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-3 sm:p-4">
     <div class="w-full max-w-md h-[85vh] max-h-[680px] flex flex-col bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xl">
