@@ -61,9 +61,20 @@
     } catch (_) {}
   }
 
+  // Ocultar botón de descarga si ya está abierto dentro del APK
+  if (navigator.userAgent.includes('AgenteMovilAPK')) {
+    const dlBox = document.getElementById('apkDownloadBox');
+    if (dlBox) dlBox.classList.add('hidden');
+  }
+
   window.copyText = function (val, label) {
-    if (navigator.clipboard) navigator.clipboard.writeText(String(val)).catch(() => {});
-    showToast(`Copiado ${label}: ${val}`);
+    const str = String(val);
+    if (window.AndroidBridge && typeof window.AndroidBridge.copyText === 'function') {
+      window.AndroidBridge.copyText(str);
+    } else if (navigator.clipboard) {
+      navigator.clipboard.writeText(str).catch(() => {});
+    }
+    showToast(`Copiado ${label}: ${str}`);
   };
 
   // Botón de ojo para mostrar/ocultar contraseña

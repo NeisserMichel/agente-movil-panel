@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AgenteMovil" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">#0070D2</item>
+        <item name="colorPrimaryDark">#E5B300</item>
+        <item name="colorAccent">#009B4D</item>
+        <item name="android:statusBarColor">#FFC800</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
